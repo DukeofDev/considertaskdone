@@ -1,0 +1,1 @@
+{"name":"considertaskdone-app","version":"0.0.1","private":true,"dependencies":{"@capacitor/android":"^8.7.1","@capacitor/core":"^8.7.1","@capacitor/local-notifications":"^8.3.1"},"devDependencies":{"@capacitor/cli":"^8.7.1"}}

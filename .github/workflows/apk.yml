@@ -1,0 +1,44 @@
+name: APK
+on:
+  push:
+    branches: [natif-apk]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      # Clé de débogage gardée en cache pour que l'empreinte SHA-1 reste la même d'un essai à l'autre.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+      - name: Clé de débogage et empreinte SHA-1
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep SHA1: | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: node www.mjs && npm ci && npx cap sync android
+        working-directory: mobile
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: mobile/android
+      - name: Empreinte réellement utilisée par l'APK
+        run: |
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs mobile/android/app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-1" | tee -a "$GITHUB_STEP_SUMMARY"
+          # La compilation échoue si l'APK n'est pas signé avec la clé affichée plus haut.
+          want=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep SHA1: | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
+          grep -q "$want" "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: considertaskdone-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

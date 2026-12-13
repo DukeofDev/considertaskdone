@@ -88,7 +88,8 @@ function friendly(error) {
 }
 
 // ---------- Alarmes du téléphone (appli Android seulement) ----------
-const alarmsPlugin = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.LocalNotifications : null);
+const inApp = () => Boolean(window.Capacitor?.isNativePlatform?.());
+const alarmsPlugin = () => (inApp() ? window.Capacitor.Plugins?.LocalNotifications : null);
 let alarmQueue = Promise.resolve();
 
 // Suit la copie de l'appareil : les tâches pas encore envoyées sonnent aussi.
@@ -161,7 +162,7 @@ function showMirrorResult({ total, silent }) {
 
 // Proposé une seule fois, au moment où ça sert : la première tâche à soi avec une date.
 function offerAgenda(task) {
-  if (demo || !navigator.onLine || mirrorOn() || store.get(userKey('agendaOffered'), false)) return;
+  if (demo || inApp() || !navigator.onLine || mirrorOn() || store.get(userKey('agendaOffered'), false)) return;
   if (!task['Échéance'] || task['Rappel ?'] !== 'Oui' || task['Assigné à'] !== me) return;
   store.set(userKey('agendaOffered'), true);
   explainAgenda(true);
@@ -189,6 +190,7 @@ async function stopAgenda() {
 }
 
 function agendaButtons() {
+  if (inApp()) return []; // le téléphone sonne lui-même
   const active = mirrorOn() && session.calendar;
   return [
     !active && h('button', { type: 'button', className: 'ghost', id: 'agenda', onclick: () => explainAgenda() }, mirrorOn() ? '📅 Réactiver les rappels par l\'agenda' : '📅 Rappels par l\'agenda'),
@@ -578,10 +580,24 @@ function showBoards() {
       await openBoard(id);
     }) }, 'Créer mon tableau'),
     h('button', { type: 'button', className: 'ghost', id: 'pick', onclick: (e) => busy(e.currentTarget, async () => {
-      const chosen = await google_.pickSheet(config, token());
+      const chosen = inApp() ? await chooseSheet() : await google_.pickSheet(config, token());
       if (chosen) await openBoard(chosen.id);
     }) }, 'Choisir une feuille (la mienne ou partagée)'),
     h('button', { type: 'button', className: 'link', onclick: signOut }, 'Se déconnecter'));
+}
+
+// Sans le sélecteur web de Google : la liste des feuilles que l'appli peut voir.
+async function chooseSheet() {
+  const sheets = await google_.listSheets(token());
+  return new Promise((resolve) => {
+    const answer = (sheet) => { resolve(sheet); closeDialog(); };
+    openDialog(h('div', {},
+      h('h2', {}, 'Choisir une feuille'),
+      !sheets.length && h('p', {}, 'Aucune feuille pour l\'instant. Ouvre-la une première fois sur le site, ou crée ton tableau ici.'),
+      ...sheets.map((sheet) => h('button', { type: 'button', className: 'ghost', onclick: () => answer(sheet) }, sheet.title)),
+      h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: () => answer(null) }, 'Fermer'))));
+    dialog.addEventListener('close', () => resolve(null), { once: true });
+  });
 }
 
 function confirmLoss(count) {
@@ -772,7 +788,7 @@ addEventListener('online', () => { unreachable = false; refresh({ quiet: true })
 addEventListener('offline', () => render());
 // Google débordé ou réseau capricieux : on réessaie tant que quelque chose attend.
 setInterval(() => { if (waiting && navigator.onLine && signedIn() && !dialog.open && !document.hidden) refresh({ quiet: true }); }, 30e3);
-navigator.serviceWorker?.register('sw.js').catch(() => {});
+if (!inApp()) navigator.serviceWorker?.register('sw.js').catch(() => {}); // l'appli a déjà ses fichiers
 
 applyTheme();
 start();

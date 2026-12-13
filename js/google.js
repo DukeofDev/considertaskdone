@@ -19,10 +19,25 @@ function script(src) {
   return loaded.get(src);
 }
 
+// Dans l'appli Android, Google refuse sa fenêtre web : la connexion passe par le module natif.
+const nativeAuth = () => (globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.Plugins?.GoogleAuth : null);
+
+async function identity(token) {
+  const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${token}` } });
+  if (!info.ok) throw new Error('Google n\'a pas confirmé ton identité.');
+  const { email, given_name: name = '' } = await info.json();
+  return { email, name };
+}
+
 // À appeler avant le clic, sinon le navigateur bloque la fenêtre de connexion.
-export const preload = () => script('https://accounts.google.com/gsi/client');
+export const preload = () => (nativeAuth() ? Promise.resolve() : script('https://accounts.google.com/gsi/client'));
 
 export async function signIn(clientId, { calendar = false } = {}) {
+  if (nativeAuth()) {
+    const { token } = await nativeAuth().signIn();
+    // Android ne dit pas quand le jeton expire : une heure chez Google, on garde une marge.
+    return { token, expires: Date.now() + 55 * 60000, ...await identity(token), calendar: false };
+  }
   await preload();
   const response = await new Promise((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
@@ -36,13 +51,20 @@ export async function signIn(clientId, { calendar = false } = {}) {
   if (!google.accounts.oauth2.hasGrantedAllScopes(response, FILE_SCOPE)) {
     throw new Error('Il faut cocher l\'accès aux fichiers Google Drive dans la fenêtre de connexion.');
   }
-  const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${response.access_token}` } });
-  if (!info.ok) throw new Error('Google n\'a pas confirmé ton identité.');
-  const { email, given_name: name = '' } = await info.json();
   return {
-    token: response.access_token, expires: Date.now() + (response.expires_in - 60) * 1000, email, name,
+    token: response.access_token, expires: Date.now() + (response.expires_in - 60) * 1000, ...await identity(response.access_token),
     calendar: google.accounts.oauth2.hasGrantedAllScopes(response, ...CALENDAR_SCOPES),
   };
+}
+
+// Appli Android : les feuilles que drive.file laisse voir (créées par l'outil ou déjà choisies sur le web).
+export async function listSheets(token) {
+  const q = "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false";
+  const params = new URLSearchParams({ q, orderBy: 'modifiedTime desc', fields: 'files(id,name)', pageSize: '100' });
+  const response = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, { headers: { Authorization: `Bearer ${token}` } });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(json.error?.message ?? `Erreur Google ${response.status}`);
+  return json.files.map(({ id, name }) => ({ id, title: name }));
 }
 
 export async function pickSheet({ apiKey, appId }, token) {

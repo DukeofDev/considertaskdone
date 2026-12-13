@@ -189,6 +189,8 @@ class FakeGoogle:
             self.gemini_calls.append(req.headers.get('x-goog-api-key'))
             out = {'Tâche': 'Acheter du lait', 'Catégorie': 'Courses', 'Priorité': 'Haute'}
             return reply({'candidates': [{'content': {'parts': [{'text': json.dumps(out)}]}}]})
+        if 'drive/v3/files?' in url:
+            return reply({'files': [{'id': k, 'name': v['title']} for k, v in self.sheets.items() if self.user[0] in v['access']]})
         if 'drive/v3' in url:
             sid = re.search(r'files/([^?]+)', url).group(1)
             return reply({'capabilities': {'canEdit': self.rights(sid) == 'writer'}})
@@ -604,7 +606,6 @@ def alarmes(browser, errors):
     page.locator('#create').click()
     opened(page)
     add_dated(page, 'appeler le garage', '10:00', 'T-001')
-    page.locator('#dialog button', has_text='Plus tard').click()
     assert alarms(1) == ['appeler le garage']
     fake.down = True                                              # sans réseau, ça sonne quand même
     type_dated(page, 'rapporter le colis', '11:00')
@@ -617,6 +618,28 @@ def alarmes(browser, errors):
     page.get_by_role('button', name='Se déconnecter').click()
     alarms(0)
     print('OK  alarmes natives : programmées, même sans réseau, retirées à la déconnexion')
+
+def appli_android(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())   # l'APK ne charge pas la fenêtre web de Google
+    page.add_init_script("""window.Capacitor = { isNativePlatform: () => true, Plugins: {
+      GoogleAuth: { signIn: async () => ({ token: 'jeton' }) },
+      LocalNotifications: { checkPermissions: async () => ({ display: 'granted' }), getPending: async () => ({ notifications: [] }),
+        schedule: async () => {}, cancel: async () => {} } } };""")
+    page.reload()
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    add_dated(page, 'appeler le garage', '10:00', 'T-001')
+    expect(page.locator('#dialog')).to_be_hidden()               # le téléphone sonne : pas d'offre d'agenda
+    page.locator('#settings').click()
+    expect(page.locator('#agenda')).to_have_count(0)
+    page.get_by_role('button', name='Changer de tableau').click()
+    page.locator('#pick').click()                                # liste des feuilles, sans le sélecteur web
+    page.locator('#dialog button', has_text='ConsiderTaskDone').click()
+    opened(page)
+    print('OK  appli Android : connexion native, liste des feuilles, sans agenda')
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -631,6 +654,7 @@ with sync_playwright() as p:
     micro(browser, errors)
     offre_agenda(browser, errors)
     alarmes(browser, errors)
+    appli_android(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.

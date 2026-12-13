@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ConsiderTaskDone</string>
+    <string name="title_activity_main">ConsiderTaskDone</string>
+    <string name="package_name">com.considertaskdone.app</string>
+    <string name="custom_url_scheme">com.considertaskdone.app</string>
+</resources>
