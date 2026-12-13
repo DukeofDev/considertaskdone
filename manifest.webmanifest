@@ -1,2 +1,2 @@
-{ "name": "Tâches partagées", "short_name": "Tâches", "start_url": "./", "display": "standalone",
+{ "name": "ConsiderTaskDone", "short_name": "ConsiderTaskDone", "start_url": "./", "display": "standalone",
   "background_color": "#18181b", "theme_color": "#18181b", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
