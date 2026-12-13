@@ -338,11 +338,14 @@ def google(browser, errors):
     assert fake.sheets['autre']['tabs']['Tâches'] == [['Nom', 'Prix']]
     print('OK  Google simulé : connexion, création, Gemini, partage, signature, lecture seule, mauvaise feuille, texte non exécuté')
 
-def add_dated(page, title, time, expected):
+def add_dated(page, title, time, expected, rappel=None):
     page.locator('#add').click()
     page.locator('input[name="Tâche"]').fill(title)
     page.locator('input[name="date"]').fill('2027-01-10')
     page.locator('input[name="time"]').fill(time)
+    if rappel:
+        page.locator('dialog summary').click()
+        page.locator('select[name="Rappel ?"]').select_option(rappel)
     page.get_by_role('button', name='Ajouter', exact=True).click()
     expect(page.locator('#toast')).to_contain_text(f'Ajoutée : {expected}')
 
@@ -351,7 +354,7 @@ def agenda(browser, errors):
     page = visitor(browser, errors, fake)
     page.locator('#signin').click()
     page.locator('#create').click()
-    add_dated(page, 'appeler le garage', '10:00', 'T-001')
+    add_dated(page, 'appeler le garage', '10:00', 'T-001', rappel='Non')
     assert fake.calendars == []                                  # rien sans activation
     page.locator('#settings').click()
     page.locator('#agenda').click()
