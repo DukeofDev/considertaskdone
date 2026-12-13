@@ -67,7 +67,7 @@ test('une écriture en échec ne bloque pas les suivantes', async () => {
 test('feuille existante à 21 colonnes : en-têtes de signature ajoutés après', async () => {
   const { store, tab } = setup([]);
   await store().create(draft('un'));
-  assert.deepEqual(tab()[0].slice(21), ['Créé par (compte)', 'Modifié par (compte)']);
+  assert.deepEqual(tab()[0].slice(21), ['Créé par (compte)', 'Modifié par (compte)', 'Suite de (récurrence)']);
   assert.deepEqual(tab()[0].slice(0, 21), COLUMNS);
 });
 
@@ -76,7 +76,7 @@ test('colonnes V et W déjà occupées : on n\'y touche pas', async () => {
   const s = store();
   await s.create(draft('un'));
   await s.update('T-001', { 'Statut': 'Fait' });
-  assert.deepEqual(tab()[0].slice(21), ['Mes notes', '']);
+  assert.deepEqual(tab()[0].slice(21), ['Mes notes', '', 'Suite de (récurrence)']); // X était libre
   assert.equal(tab()[1][21] ?? '', '');
   assert.equal(tab()[1][22] ?? '', '');
 });

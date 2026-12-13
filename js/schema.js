@@ -8,6 +8,8 @@ export const COLUMNS = [
 ];
 // Colonnes ajoutées après les 21, seulement si elles sont libres : signature du compte Google.
 export const SIGNATURE_COLUMNS = ['Créé par (compte)', 'Modifié par (compte)'];
+// Colonne X : ID de la tâche récurrente qui a produit cette ligne (évite les doublons).
+export const SOURCE_COLUMN = 'Suite de (récurrence)';
 export const UNASSIGNED = 'Non assigné';
 
 export const BASE_CHOICES = {
@@ -55,7 +57,7 @@ export function matchName(name, names) {
 export function templateSheets(firstName) {
   const lists = { ...BASE_CHOICES, 'Assigné à': [UNASSIGNED, firstName] };
   return {
-    tasks: [[...COLUMNS, ...SIGNATURE_COLUMNS]],
+    tasks: [[...COLUMNS, ...SIGNATURE_COLUMNS, SOURCE_COLUMN]],
     schema: [
       ['Table', 'Champ', 'Obligatoire ?', 'Unique ?', 'Type / Format', 'Choix possibles'],
       ...COLUMNS.map((c) => [TASKS_TAB, c, '', '', '', (lists[c] ?? []).join(', ')]),

@@ -16,7 +16,9 @@ Une liste de tâches et de rendez-vous pour le téléphone. Tes tâches restent 
 
 ## A. Installation (une seule fois, environ 15 minutes, sur un ordinateur)
 
-L'outil doit se présenter à Google. On crée pour ça un « projet » gratuit. Aucune carte de crédit n'est nécessaire. Les menus de Google changent parfois de nom : garde les mots entre guillemets comme repères.
+**D'abord, mettre la page en ligne** (si ce n'est pas déjà fait) : dans le dépôt GitHub, **Settings** → **Pages** → **Deploy from a branch** → `main` et `/ (root)` → **Save**.
+
+Ensuite, l'outil doit se présenter à Google. On crée pour ça un « projet » gratuit. Aucune carte de crédit n'est nécessaire. Les menus de Google changent parfois de nom : garde les mots entre guillemets comme repères.
 
 ### 1. Créer le projet
 
@@ -133,7 +135,7 @@ Tu peux aussi écrire la phrase et toucher **Analyser le message**.
 
 | Sur… | Geste | Résultat |
 | --- | --- | --- |
-| Ta tâche | Glisser à gauche, ou cocher | Fait 🎉 |
+| Ta tâche | Glisser à gauche, ou cocher | Fait 🎉 (si elle est récurrente, la suivante est créée) |
 | Ta tâche | Glisser à droite | Reportée à demain |
 | Une tâche non assignée | Glisser à gauche | Je m'en occupe |
 | Une tâche non assignée | Glisser à droite | Supprimée |
@@ -143,6 +145,15 @@ Tu peux aussi écrire la phrase et toucher **Analyser le message**.
 Après un geste, tu as 5 secondes pour toucher **Annuler**. Une tâche « supprimée » reste dans la feuille avec le statut « Annulé ».
 
 Le bouton 🎨 change les couleurs.
+
+## Les tâches qui reviennent
+
+Dans **Plus de détails**, mets **Récurrente ?** à « Oui » et choisis une **Fréquence** (quotidienne, hebdomadaire, aux 2 semaines, mensuelle, annuelle). Il faut aussi une date.
+
+- Quand tu coches la tâche, la suivante apparaît. La date part de l'échéance prévue, pas du jour où tu coches : une tâche du lundi 9 h cochée le mardi revient le lundi suivant à 9 h.
+- Tant qu'elle n'est pas cochée, la suivante n'est pas créée.
+- **Fin de récurrence** : aucune tâche n'est créée après cette date.
+- Décocher puis recocher ne crée pas de doublon. Si tu avais coché par erreur, la suivante reste dans la liste.
 
 ---
 
@@ -159,7 +170,7 @@ Pour retirer l'accès, retire la personne du partage dans Google.
 
 - L'accès est **exactement** celui du partage Google. Sans accès à la feuille, personne ne voit tes tâches.
 - Toute personne qui a accès à la feuille voit **toutes** les tâches qu'elle contient.
-- Chaque ajout est signé. La colonne « Créé par » donne le nom. Deux colonnes après la colonne U donnent l'adresse Google de la personne qui a créé la tâche et de la dernière qui l'a modifiée.
+- Chaque ajout est signé. La colonne « Créé par » donne le nom. Les colonnes V et W donnent l'adresse Google de la personne qui a créé la tâche et de la dernière qui l'a modifiée. La colonne X relie une tâche récurrente à la précédente.
 - La personne qui a fait l'installation ne voit pas les feuilles des autres.
 - Il n'y a pas de serveur : ton téléphone parle directement à Google.
 
@@ -182,7 +193,7 @@ Pour retirer l'accès, retire la personne du partage dans Google.
 ## Ce que l'outil ne fait pas (encore)
 
 - Aucune notification ni rappel sonore.
-- Cocher une tâche récurrente ne crée pas la suivante.
+- Cocher une tâche récurrente ailleurs (directement dans la feuille) ne crée pas la suivante.
 - Il faut une connexion Internet.
 
 ---
@@ -196,4 +207,4 @@ npm test            # logique (Node 20+)
 python3 e2e/run.py  # navigateur, avec un Google simulé (Playwright)
 ```
 
-La feuille a un onglet `Tâches` (21 colonnes, IDs `T-001` jamais réutilisés, dates en texte `AAAA-MM-JJ HH:MM`) et un onglet `Schéma` dont la colonne « Choix possibles » alimente les listes. Les colonnes V et W servent aux signatures, seulement si elles sont vides.
+La feuille a un onglet `Tâches` (21 colonnes, IDs `T-001` jamais réutilisés, dates en texte `AAAA-MM-JJ HH:MM`) et un onglet `Schéma` dont la colonne « Choix possibles » alimente les listes. Les colonnes V et W servent aux signatures et X à la récurrence, seulement si elles sont libres. Les nouvelles lignes sont insérées après la dernière tâche.

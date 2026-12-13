@@ -112,11 +112,17 @@ async function write(job) {
   writes--;
 }
 
-// Affiché tout de suite, synchronisé ensuite.
-function apply(task, changes) {
+// Affiché tout de suite, synchronisé ensuite. Une tâche récurrente cochée fait apparaître la suivante.
+function apply(task, changes, onNext) {
   Object.assign(task, changes);
   render();
-  return write(() => repo.update(task['ID'], changes));
+  return write(async () => {
+    const { created } = await repo.update(task['ID'], changes);
+    if (!created) return;
+    tasks.push(created);
+    render();
+    onNext?.(created);
+  });
 }
 
 function act(action, task) {
@@ -124,12 +130,15 @@ function act(action, task) {
   const changes = changesFor(action, task, me);
   const previous = Object.fromEntries(Object.keys(changes).map((k) => [k, task[k]]));
   const id = task['ID'];
-  apply(task, changes);
+  let next;
+  const saved = apply(task, changes, (created) => { next = created; });
   const messages = { postpone: 'Reportée à demain', claim: 'C\'est à toi', cancel: 'Supprimée', reopen: 'Remise à faire' };
   let message = messages[action];
   if (action === 'done') message = celebrate();
   if (action === 'postpone') softly();
-  toast(message, () => apply(tasks.find((t) => t['ID'] === id) ?? task, previous));
+  const undo = () => apply(tasks.find((t) => t['ID'] === id) ?? task, previous);
+  toast(message, undo);
+  saved.then(() => next && toast(`${message} Prochaine : ${when(next['Échéance'])}`, undo));
 }
 
 function analyze(text) {
@@ -149,7 +158,9 @@ function openForm(existing) {
         if (!Object.keys(typed).length) return;
         const next = validate({ ...existing, ...typed }, me);
         const changes = Object.fromEntries(COLUMNS.filter((c) => next[c] !== existing[c]).map((c) => [c, next[c]]));
-        apply(existing, changes).then(() => toast('Enregistré'));
+        let follow;
+        apply(existing, changes, (created) => { follow = created; })
+          .then(() => toast(follow ? `Enregistré. Prochaine : ${when(follow['Échéance'])}` : 'Enregistré'));
       } else {
         const draft = validate({ ...task, ...values, 'Créé par': me }, me);
         store.set(lastKey, Object.fromEntries(REMEMBERED.map((k) => [k, draft[k]])));

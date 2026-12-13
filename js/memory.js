@@ -38,9 +38,9 @@ export function memoryApi(data) {
         });
       }
     },
-    async append(id, tab, row) {
+    async insert(id, tab, rowNumber, row) {
       await tick();
-      return rowsOf(id, tab).push([...row]);
+      rowsOf(id, tab).splice(rowNumber - 1, 0, [...row]);
     },
     async create(title, tabs) {
       const id = `demo-${Object.keys(data).length + 1}`;

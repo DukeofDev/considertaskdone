@@ -19,11 +19,19 @@ test('lecture avec le jeton du visiteur', async () => {
 });
 
 test('écriture en texte brut (RAW) : les dates ne sont pas converties', async () => {
-  const { calls, api } = fake(200, { updates: { updatedRange: "'Tâches'!A7:W7" } });
-  assert.equal(await api.append('ID1', 'Tâches', ['T-001']), 7);
-  assert.match(calls[0].url, /valueInputOption=RAW/);
+  const { calls, api } = fake(200, {});
   await api.update('ID1', [{ range: "'Tâches'!F2", values: [['Fait']] }]);
-  assert.equal(JSON.parse(calls[1].body).valueInputOption, 'RAW');
+  assert.equal(JSON.parse(calls[0].body).valueInputOption, 'RAW');
+});
+
+test('nouvelle ligne : insertion atomique, en texte (jamais en formule)', async () => {
+  const { calls, api } = fake(200, { sheets: [{ properties: { sheetId: 42, title: 'Tâches' } }] });
+  await api.insert('ID1', 'Tâches', 9, ['T-008', '=1+1', '']);
+  const { requests } = JSON.parse(calls[1].body);
+  assert.match(calls[1].url, /spreadsheets\/ID1:batchUpdate$/);
+  assert.deepEqual(requests[0].insertDimension.range, { sheetId: 42, dimension: 'ROWS', startIndex: 8, endIndex: 9 });
+  assert.equal(requests[1].updateCells.start.rowIndex, 8);
+  assert.deepEqual(requests[1].updateCells.rows[0].values, [{ userEnteredValue: { stringValue: 'T-008' } }, { userEnteredValue: { stringValue: '=1+1' } }, {}]);
 });
 
 test('les erreurs gardent leur code pour le message à l\'écran', async () => {

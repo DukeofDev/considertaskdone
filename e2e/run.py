@@ -103,6 +103,15 @@ def demo(browser, errors):
     expect(page.locator('#themes')).to_be_visible()
     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#be185d'
 
+    plantes = card(page, 'mine', 'Arroser les plantes')        # récurrente : la suivante apparaît
+    plantes.locator('.check').click()
+    expect(page.locator('#toast')).to_contain_text('Prochaine :')
+    page.locator('[data-tab="all"]').click()
+    page.locator('[data-tab="search"]').click()
+    page.locator('#query').fill('plantes')
+    expect(page.locator('[data-section="search"] .card')).to_have_count(2)
+    page.locator('[data-tab="home"]').click()
+
     dark = new_page(browser, errors, dark=True)
     dark.goto(URL + '?demo')
     expect(dark.locator('.card').first).to_be_visible()
@@ -138,11 +147,18 @@ class FakeGoogle:
             self.sheets[sid] = {'title': body['properties']['title'], 'access': {self.user[0]: 'writer'},
                                 'tabs': {s['properties']['title']: [] for s in body['sheets']}}
             return reply({'spreadsheetId': sid})
-        sid = path.split('/spreadsheets/')[1].split('/')[0]
+        sid = path.split('/spreadsheets/')[1].split('/')[0].split(':')[0]
         if not self.rights(sid): return reply({'error': {'message': 'The caller does not have permission'}}, 403)
         sheet = self.sheets[sid]
-        if req.method == 'GET' and '/values/' not in path: return reply({'properties': {'title': sheet['title']}})
+        if req.method == 'GET' and '/values/' not in path:
+            return reply({'properties': {'title': sheet['title']}, 'sheets': [{'properties': {'sheetId': i, 'title': t}} for i, t in enumerate(sheet['tabs'])]})
         if req.method == 'POST' and self.rights(sid) != 'writer': return reply({'error': {'message': 'read only'}}, 403)
+        if path.endswith(f'{sid}:batchUpdate'):                        # insertion d'une ligne
+            insert, write = req.post_data_json['requests']
+            rows = list(sheet['tabs'].values())[write['updateCells']['start']['sheetId']]
+            index = insert['insertDimension']['range']['startIndex']
+            rows.insert(index, [c.get('userEnteredValue', {}).get('stringValue', '') for c in write['updateCells']['rows'][0]['values']])
+            return reply({})
         def cells(a1):
             tab, ref = re.match(r"'?(.*?)'?!(.*)", a1).groups()
             m = re.match(r'([A-Z])(\d*)(?::([A-Z])(\d*))?', ref)
@@ -157,11 +173,6 @@ class FakeGoogle:
                     row.extend([''] * (c + len(line) - len(row)))
                     row[c:c + len(line)] = line
             return reply({})
-        if ':append' in url:
-            assert 'valueInputOption=RAW' in url
-            tab = re.search(r"values/'(.*?)'!", url)[1]
-            sheet['tabs'][tab].append(req.post_data_json['values'][0])
-            return reply({'updates': {'updatedRange': f"'{tab}'!A{len(sheet['tabs'][tab])}:W{len(sheet['tabs'][tab])}"}})
         a1 = url.split('/values/')[1]
         rows, c, r, c2, r2 = cells(a1)
         if rows is None: return reply({'error': {'message': 'Unable to parse range'}}, 400)

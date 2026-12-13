@@ -14,6 +14,7 @@ export function sheetsApi(token, fetchFn = (...a) => fetch(...a)) {
     }
     return json;
   }
+  const tabIds = new Map();
   const values = (id, range) => `${SHEETS}/${id}/values/${encodeURIComponent(range)}`;
 
   return {
@@ -23,9 +24,24 @@ export function sheetsApi(token, fetchFn = (...a) => fetch(...a)) {
     async update(id, data) {
       await call(`${SHEETS}/${id}/values:batchUpdate`, 'POST', { valueInputOption: 'RAW', data });
     },
-    async append(id, tab, row) {
-      const json = await call(`${values(id, `'${tab}'!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, 'POST', { values: [row] });
-      return Number(/![A-Z]+(\d+)/.exec(json.updates.updatedRange)[1]);
+    // Insère une ligne neuve en une seule requête : n'écrase jamais la ligne de quelqu'un d'autre.
+    async insert(id, tab, rowNumber, row) {
+      if (!tabIds.has(`${id}/${tab}`)) {
+        const { sheets } = await call(`${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
+        for (const { properties } of sheets) tabIds.set(`${id}/${properties.title}`, properties.sheetId);
+      }
+      const sheetId = tabIds.get(`${id}/${tab}`);
+      const index = rowNumber - 1;
+      await call(`${SHEETS}/${id}:batchUpdate`, 'POST', {
+        requests: [
+          { insertDimension: { range: { sheetId, dimension: 'ROWS', startIndex: index, endIndex: rowNumber }, inheritFromBefore: rowNumber > 2 } },
+          { updateCells: {
+            start: { sheetId, rowIndex: index, columnIndex: 0 },
+            rows: [{ values: row.map((v) => (v === '' ? {} : { userEnteredValue: { stringValue: String(v) } })) }],
+            fields: 'userEnteredValue',
+          } },
+        ],
+      });
     },
     async create(title, tabs) {
       const json = await call(SHEETS, 'POST', {

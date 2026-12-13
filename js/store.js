@@ -1,6 +1,6 @@
 // Lecture et écriture d'un tableau. Les lignes se retrouvent par ID ; rien n'est jamais effacé.
-import { COLUMNS, SIGNATURE_COLUMNS, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices } from './schema.js';
-import { formatDateTime } from './dates.js';
+import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices } from './schema.js';
+import { formatDateTime, nextOccurrence } from './dates.js';
 
 const col = (i) => String.fromCharCode(65 + i);
 const at = (range) => `'${TASKS_TAB}'!${range}`;
@@ -18,25 +18,87 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
       throw new Error('Cette feuille n\'a pas les bonnes colonnes. Choisis une autre feuille ou crée un nouveau tableau.');
     }
     const extra = [header[21] ?? '', header[22] ?? ''];
+    const source = header[23] ?? '';
     return {
-      free: extra.every((v) => v === ''),
+      signFree: extra.every((v) => v === ''),
       signs: extra.every((v, i) => v === '' || v === SIGNATURE_COLUMNS[i]),
+      sourceFree: source === '',
+      marks: source === '' || source === SOURCE_COLUMN,
     };
   }
 
-  // Ajoute les en-têtes de signature la première fois, seulement si V et W sont libres.
+  // Ajoute les en-têtes V, W et X la première fois, seulement s'ils sont libres.
   async function prepare() {
-    const rows = await api.get(sheetId, at('A1:W1'));
+    const rows = await api.get(sheetId, at('A1:X1'));
     const state = checkHeader(rows[0]);
-    if (state.free) await api.update(sheetId, [{ range: at('V1:W1'), values: [SIGNATURE_COLUMNS] }]);
-    return state.signs;
+    const headers = [];
+    if (state.signFree) headers.push({ range: at('V1:W1'), values: [SIGNATURE_COLUMNS] });
+    if (state.sourceFree) headers.push({ range: at('X1'), values: [[SOURCE_COLUMN]] });
+    if (headers.length) await api.update(sheetId, headers);
+    return state;
   }
 
+  const readRows = async () => (await api.get(sheetId, at('A1:X'))).slice(1);
   const readIds = async () => (await api.get(sheetId, at('A2:A'))).map((r) => r[0] ?? '');
+
+  // Nouvelle ligne juste après la dernière tâche (la colonne A peut contenir des formules préremplies).
+  async function add(draft, state, source = '') {
+    const rows = await readRows();
+    const rowNumber = rows.reduce((last, r, i) => (r[1] ? i + 2 : last), 1) + 1;
+    const task = { ...draft, 'ID': nextId(rows.map((r) => r[0] ?? '')), 'Date de création': formatDateTime(now()) };
+    const line = taskToRow(task);
+    if (state.signs) line.push(email, '');
+    if (state.marks && source) {
+      while (line.length < 23) line.push('');
+      line.push(source);
+    }
+    await api.insert(sheetId, TASKS_TAB, rowNumber, line);
+    await keepIdUnique(task, state.signs);
+    return { ...task, createdBy: state.signs ? email : '', modifiedBy: '' };
+  }
+
+  // Deux ajouts simultanés : la ligne du bas garde l'ID, l'autre en prend un neuf.
+  async function keepIdUnique(task, signs) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const rows = await readRows();
+      const twins = rows.flatMap((r, i) => (r[0] === task.ID && r[1] ? [i] : []));
+      if (twins.length < 2) return;
+      const mine = twins.find((i) => COLUMNS.every((c, j) => (rows[i][j] ?? '') === (task[c] ?? '')) && (!signs || rows[i][21] === email));
+      if (mine === undefined || mine === twins.at(-1)) return;
+      task.ID = nextId(rows.map((r) => r[0] ?? ''));
+      await api.update(sheetId, [{ range: at(`A${mine + 2}`), values: [[task.ID]] }]);
+    }
+  }
+
+  // Appelé au passage à « Fait ». Une seule occurrence suivante par tâche.
+  async function followUp(done, state) {
+    if (done['Récurrente ?'] !== 'Oui') return null;
+    const due = nextOccurrence(done['Échéance'], done['Fréquence']);
+    const end = /^\d{4}-\d{2}-\d{2}/.exec(done['Fin de récurrence'])?.[0];
+    if (!due || (end && due.slice(0, 10) > end)) return null;
+
+    const exists = (await readRows()).some((r) => (state.marks
+      ? r[23] === done.ID
+      : r[1] === done['Tâche'] && r[4] === due && r[7] === done['Fréquence']));
+    if (exists) return null;
+
+    const next = await add({ ...done, 'Statut': 'À faire', 'Terminé le': '', 'Échéance': due }, state, done.ID);
+    if (state.marks) {
+      // Coché sur deux appareils en même temps : seule la première occurrence (la plus basse) reste.
+      const rows = await readRows();
+      const copies = rows.flatMap((r, i) => (r[23] === done.ID ? [i] : []));
+      const mine = copies.find((i) => rows[i][0] === next.ID);
+      if (mine !== undefined && mine !== copies.at(-1)) {
+        await api.update(sheetId, [{ range: at(`F${mine + 2}`), values: [['Annulé']] }]);
+        return null;
+      }
+    }
+    return next;
+  }
 
   return {
     async load() {
-      const rows = await api.get(sheetId, at('A1:W'));
+      const rows = await api.get(sheetId, at('A1:X'));
       checkHeader(rows[0]);
       let choices = BASE_CHOICES;
       try {
@@ -63,30 +125,23 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
       await api.update(sheetId, [{ range: `'${SCHEMA_TAB}'!F${index + 1}`, values: [[[...names, name].join(', ')]] }]);
     }),
 
-    create: (draft) => serial(async () => {
-      const signs = await prepare();
-      const task = { ...draft, 'ID': nextId(await readIds()), 'Date de création': formatDateTime(now()) };
-      const row = await api.append(sheetId, TASKS_TAB, signs ? [...taskToRow(task), email, ''] : taskToRow(task));
-      // Ajout simultané par quelqu'un d'autre : la ligne arrivée en second prend un nouvel ID.
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const ids = await readIds();
-        if (ids.indexOf(task.ID) + 2 === row) break;
-        task.ID = nextId(ids);
-        await api.update(sheetId, [{ range: at(`A${row}`), values: [[task.ID]] }]);
-      }
-      return { ...task, createdBy: signs ? email : '', modifiedBy: '' };
-    }),
+    create: (draft) => serial(async () => add(draft, await prepare())),
 
     update: (id, changes) => serial(async () => {
-      const signs = await prepare();
-      const index = (await readIds()).indexOf(id);
+      const state = await prepare();
+      const rows = await readRows();
+      const index = rows.findIndex((r) => r[0] === id);
       if (index < 0) throw new Error(`Tâche ${id} introuvable dans la feuille.`);
       const row = index + 2;
       const data = Object.entries(changes)
         .filter(([field]) => COLUMNS.indexOf(field) > 0)
         .map(([field, value]) => ({ range: at(`${col(COLUMNS.indexOf(field))}${row}`), values: [[value]] }));
-      if (signs) data.push({ range: at(`W${row}`), values: [[`${email} · ${formatDateTime(now())}`]] });
+      if (state.signs) data.push({ range: at(`W${row}`), values: [[`${email} · ${formatDateTime(now())}`]] });
       await api.update(sheetId, data);
+
+      const before = rowToTask(rows[index]);
+      if (changes['Statut'] !== 'Fait' || before['Statut'] === 'Fait') return { created: null };
+      return { created: await followUp({ ...before, ...changes }, state) };
     }),
   };
 }

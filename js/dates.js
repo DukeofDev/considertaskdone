@@ -7,6 +7,20 @@ const shift = (d, days) => new Date(d.getFullYear(), d.getMonth(), d.getDate() +
 
 export const addDays = (iso, n) => formatDate(shift(toDate(iso), n));
 
+const STEPS = { 'Quotidienne': [0, 1], 'Hebdomadaire': [0, 7], 'Toutes les 2 semaines': [0, 14], 'Mensuelle': [1, 0], 'Annuelle': [12, 0] };
+
+// Prochaine échéance, calculée depuis l'échéance prévue (jamais la date de complétion).
+export function nextOccurrence(due, frequency) {
+  const m = /^(\d{4}-\d{2}-\d{2})( \d{2}:\d{2})?$/.exec(due);
+  const step = STEPS[frequency];
+  if (!m || !step) return '';
+  const [months, days] = step;
+  if (days) return `${addDays(m[1], days)}${m[2] ?? ''}`;
+  const d = toDate(m[1]);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + months + 1, 0).getDate(); // 31 janvier → 28 février
+  return `${formatDate(new Date(d.getFullYear(), d.getMonth() + months, Math.min(d.getDate(), lastDay)))}${m[2] ?? ''}`;
+}
+
 export function weekDays(iso) {
   const d = toDate(iso);
   const monday = shift(d, -((d.getDay() + 6) % 7));
