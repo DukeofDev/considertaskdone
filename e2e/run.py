@@ -160,6 +160,10 @@ class FakeGoogle:
         if req.method == 'DELETE':
             del self.events[eid]
             return reply({})
+        # Comme le vrai Google : une heure sans décalage exige son fuseau.
+        start = req.post_data_json['start']
+        if 'dateTime' in start and not start.get('timeZone'):
+            return reply({'error': {'message': 'Missing time zone definition for start time.'}}, 400)
         if not eid:
             self.serial += 1
             eid = f'ev{self.serial}'
@@ -491,6 +495,9 @@ def agenda(browser, errors):
     page.locator('#dialog button', has_text='OK').click()
     assert 'calendar.app.created' in page.evaluate('window.__scope')
     assert [e['extendedProperties']['private']['taskId'] for e in fake.events.values()] == ['T-001'], fake.events
+    zone = page.evaluate('Intl.DateTimeFormat().resolvedOptions().timeZone')
+    assert [(e['extendedProperties']['private']['board'], e['start']['timeZone']) for e in fake.events.values()] == [('feuille1', zone)], fake.events
+    assert fake.calendars[0]['timeZone'] == zone, fake.calendars
     add_dated(page, 'rapporter le colis', '11:00', 'T-002')
     page.wait_for_timeout(500)
     assert len(fake.events) == 2, fake.events

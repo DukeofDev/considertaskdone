@@ -95,8 +95,9 @@ function mirror({ off = false } = {}) {
   mirrorQueue = mirrorQueue.then(async () => {
     if (!repo || !signedIn() || !navigator.onLine || (!off && (unreachable || !mirrorOn() || !session.calendar))) return false;
     try {
+      // L'agenda ne reçoit que ce que la feuille a déjà : les tâches en attente d'envoi attendront.
       return await syncMirror(calendarApi(token), {
-        tasks: off ? [] : tasks.filter((t) => !t.queued && !t.pending).map((t) => ({ ...t })), me, // l'agenda ne reçoit que ce que la feuille a board: board.id, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        tasks: off ? [] : tasks.filter((t) => !t.queued && !t.pending).map((t) => ({ ...t })), me, board: board.id, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
     } catch (error) {
       if (error instanceof TypeError) return false; // sans réseau : le prochain passage rattrapera
