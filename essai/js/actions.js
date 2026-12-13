@@ -35,10 +35,10 @@ export function validate(task, me, now = new Date()) {
   return t;
 }
 
-export const REMEMBERED = ['Assigné à', 'Priorité', 'Type', 'Rappel ?', 'Catégorie'];
+export const REMEMBERED = ['Assigné à', 'Priorité', 'Type', 'Catégorie'];
 
 export function defaults(me, last = {}) {
-  const t = { ...rowToTask([]), 'Assigné à': me, 'Priorité': 'Moyenne', 'Type': 'Tâche', 'Rappel ?': 'Non', 'Récurrente ?': 'Non', 'Statut': 'À faire' };
+  const t = { ...rowToTask([]), 'Assigné à': me, 'Priorité': 'Moyenne', 'Type': 'Tâche', 'Rappel ?': 'Oui', 'Récurrente ?': 'Non', 'Statut': 'À faire' };
   for (const key of REMEMBERED) if (last[key]) t[key] = last[key];
   return t;
 }
