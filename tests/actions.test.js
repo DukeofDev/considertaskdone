@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { swipeActions, changesFor, validate, defaults } from '../js/actions.js';
+import { swipeActions, changesFor, validate, defaults, REMEMBERED } from '../js/actions.js';
 import { rowToTask } from '../js/schema.js';
 
 const NOW = new Date(2026, 11, 12, 15, 0);
@@ -48,7 +48,10 @@ test('défauts du formulaire, derniers choix mémorisés', () => {
   assert.equal(d['Assigné à'], 'Alex');
   assert.equal(d['Priorité'], 'Moyenne');
   assert.equal(d['Type'], 'Tâche');
-  assert.equal(d['Rappel ?'], 'Non');
+  assert.equal(d['Rappel ?'], 'Oui');
+  // Un ancien « Non » mémorisé sur l'appareil ne doit pas éteindre les rappels suivants.
+  assert.equal(defaults('Alex', { 'Rappel ?': 'Non' })['Rappel ?'], 'Oui');
+  assert.ok(!REMEMBERED.includes('Rappel ?'));
   assert.equal(defaults('Alex', { 'Priorité': 'Haute', 'Tâche': 'non' })['Priorité'], 'Haute');
   assert.equal(defaults('Alex', { 'Tâche': 'non' })['Tâche'], '');
 });
