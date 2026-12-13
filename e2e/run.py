@@ -17,7 +17,10 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 URL = f'http://127.0.0.1:{server.server_port}/'
 
 SPEECH = """window.SpeechRecognition = window.webkitSpeechRecognition = class {
-  start() { setTimeout(() => { this.onresult({ results: [[{ transcript: window.__said }]] }); this.onend(); }, 20); } };"""
+  start() { setTimeout(() => {
+    if (window.__micBlocked) this.onerror({ error: 'not-allowed' });
+    else this.onresult({ results: [[{ transcript: window.__said }]] });
+    this.onend(); }, 20); } };"""
 
 def shot(page, name):
     if SHOTS: page.screenshot(path=str(SHOTS / f'{name}.png'))
@@ -295,6 +298,7 @@ def google(browser, errors):
     expect(alex.locator('input[name="Tâche"]')).to_have_value('Acheter du lait')
     alex.get_by_role('button', name='Ajouter', exact=True).click()
     expect(alex.locator('#toast')).to_contain_text('T-001')
+    alex.locator('#dialog button', has_text='Plus tard').click()      # première tâche datée : rappels proposés
     tasks = fake.sheets['feuille1']['tabs']['Tâches']
     assert tasks[1][0] == 'T-001' and tasks[1][9] == 'Alex' and tasks[1][21] == 'alex@exemple.test', tasks[1]
     assert fake.gemini_calls == ['ma-cle-gemini']
@@ -534,6 +538,48 @@ def agenda(browser, errors):
     assert fake.events == {}, fake.events
     print('OK  agenda : activation expliquée, miroir, tâche faite retirée, accès révoqué, arrêt')
 
+def micro(browser, errors):
+    page = new_page(browser, errors)
+    page.goto(URL + '?demo')
+    page.locator('#add').click()
+    page.evaluate("""window.__said = 'appeler le garage'; window.__micBlocked = true;
+      navigator.mediaDevices.getUserMedia = async () => { window.__asked = true; window.__micBlocked = false;
+        return { getTracks: () => [{ stop() {} }] }; }; 0""")
+    page.locator('.mic').click()                                 # pas encore permis : la fenêtre du navigateur, puis la dictée
+    expect(page.locator('input[name="Tâche"]')).to_have_value('appeler le garage')
+    assert page.evaluate('window.__asked') is True
+    page.locator('input[name="Tâche"]').fill('')
+    page.evaluate("""window.__micBlocked = true;
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('non', 'NotAllowedError'); }; 0""")
+    page.locator('.mic').click()                                 # bloqué : le clavier prend le relais
+    expect(page.locator('input[name="Tâche"]')).to_be_focused()
+    expect(page.locator('#dialog')).to_contain_text('micro de ton clavier')
+    shot(page, 'micro-bloque')
+    print('OK  micro : permission demandée au premier toucher, clavier si bloqué')
+
+def offre_agenda(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    add(page, 'sans date', 'T-001')
+    add_dated(page, 'sans rappel', '09:00', 'T-002', rappel='Non')
+    expect(page.locator('#dialog')).to_be_hidden()               # rien à rappeler
+    add_dated(page, 'appeler le garage', '10:00', 'T-003')
+    expect(page.locator('#dialog')).to_contain_text('te le rappelle')
+    shot(page, 'agenda-offre')
+    page.locator('#authorize').click()
+    expect(page.locator('#dialog')).to_contain_text('à jour')
+    page.locator('#dialog button', has_text='OK').click()
+    assert len(fake.events) == 2, fake.events                    # la tâche sans rappel est copiée aussi
+    page.locator('#settings').click()
+    page.locator('#agendaoff').click()
+    expect(page.locator('#toast')).to_contain_text('événements retirés')
+    add_dated(page, 'rapporter le colis', '11:00', 'T-004')
+    expect(page.locator('#dialog')).to_be_hidden()               # proposé une seule fois
+    print('OK  rappels : proposés à la première tâche datée, une seule fois')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
@@ -544,6 +590,8 @@ with sync_playwright() as p:
     gestures(browser, errors)
     installed(browser, errors)
     agenda(browser, errors)
+    micro(browser, errors)
+    offre_agenda(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.
