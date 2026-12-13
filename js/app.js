@@ -8,6 +8,7 @@ import { sheetsApi } from './sheets.js';
 import { demoApi, DEMO_ME } from './demo.js';
 import * as google_ from './google.js';
 import { interpret } from './gemini.js';
+import { syncMirror, calendarApi } from './mirror.js';
 import * as views from './views.js';
 import { changesFor, validate, defaults, REMEMBERED } from './actions.js';
 import { COLUMNS, UNASSIGNED, BASE_CHOICES, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName } from './schema.js';
@@ -71,6 +72,72 @@ function friendly(error) {
   return error.message;
 }
 
+// ---------- Miroir Google Agenda ----------
+const mirrorOn = () => !demo && Boolean(session) && store.get(userKey('agenda'), false);
+let mirrorQueue = Promise.resolve();
+
+// Un passage à la fois ; chacun part de l'état le plus récent des tâches.
+function mirror({ off = false } = {}) {
+  mirrorQueue = mirrorQueue.then(async () => {
+    if (!repo || !signedIn() || (!off && (!mirrorOn() || !session.calendar))) return false;
+    try {
+      await syncMirror(calendarApi(token), {
+        tasks: off ? [] : tasks.map((t) => ({ ...t })), me, board: board.id, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+      return true;
+    } catch (error) {
+      // Un autre 403 (API non activée, quota) n'est pas un retrait d'accès : on montre son message.
+      if (error.status === 401 || (error.status === 403 && /insufficient/i.test(error.message))) {
+        // Accès retiré ou refusé : le reste de l'outil continue.
+        session = { ...session, calendar: false };
+        store.set('session', session);
+        toast('Agenda : accès refusé. Réactive les rappels dans les réglages.');
+      } else toast(`Agenda non mis à jour. ${error.message}`);
+      return false;
+    }
+  });
+  return mirrorQueue;
+}
+
+async function authorizeAgenda() {
+  const next = await google_.signIn(config.clientId, { calendar: true });
+  if (next.email !== session.email) throw new Error(`Choisis le même compte : ${session.email}.`);
+  if (!next.calendar) throw new Error('Il faut cocher les accès à l\'agenda dans la fenêtre de Google.');
+  session = next;
+  store.set('session', session);
+  store.set(userKey('agenda'), true);
+  closeDialog();
+  if (await mirror()) toast('Agenda « Tâches » à jour');
+}
+
+// Écran d'explication avant la fenêtre de Google.
+function explainAgenda() {
+  google_.preload().catch((e) => toast(e.message));
+  openDialog(h('div', {},
+    h('h2', {}, 'Rappels par l\'agenda'),
+    h('p', {}, 'L\'appli crée dans ton Google Agenda un agenda « Tâches » et y copie les tâches datées qui te sont assignées. Ton téléphone sonne alors pour leurs rappels.'),
+    h('p', {}, 'Pour changer une tâche, fais-le ici : ce que tu modifies dans l\'agenda est remplacé. La mise à jour se fait quand l\'appli est ouverte.'),
+    h('p', { className: 'hint' }, 'Google demandera de créer des agendas et de voir la liste des tiens (pour retrouver « Tâches »). Tes autres événements restent hors d\'accès.'),
+    h('div', { className: 'actions' },
+      h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, 'Plus tard'),
+      h('button', { type: 'button', className: 'primary', id: 'authorize', onclick: (e) => busy(e.currentTarget, authorizeAgenda) }, 'Autoriser'))));
+}
+
+async function stopAgenda() {
+  closeDialog();
+  const removed = session.calendar && await mirror({ off: true });
+  store.set(userKey('agenda'), null);
+  toast(removed ? 'Rappels arrêtés, événements retirés' : 'Rappels arrêtés. Les événements déjà créés restent dans ton agenda.');
+}
+
+function agendaButtons() {
+  const active = mirrorOn() && session.calendar;
+  return [
+    !active && h('button', { type: 'button', className: 'ghost', id: 'agenda', onclick: explainAgenda }, mirrorOn() ? '📅 Réactiver les rappels par l\'agenda' : '📅 Rappels par l\'agenda'),
+    mirrorOn() && h('button', { type: 'button', className: 'ghost', id: 'agendaoff', onclick: stopAgenda }, 'Arrêter les rappels par l\'agenda'),
+  ];
+}
+
 // ---------- Données ----------
 async function refresh({ quiet = false } = {}) {
   if (!repo || writes) return;
@@ -83,6 +150,7 @@ async function refresh({ quiet = false } = {}) {
     render();
     if (!quiet) toast('À jour');
     await catchUp();
+    mirror();
   } catch (error) {
     if (error.status === 401) return showWelcome(friendly(error));
     toast(friendly(error));
@@ -132,6 +200,7 @@ async function write(job) {
     return;
   }
   writes--;
+  if (!writes) mirror();
 }
 
 // Affiché tout de suite, synchronisé ensuite. Une tâche récurrente cochée fait apparaître la suivante.
@@ -201,6 +270,7 @@ function openMembers(form) {
     }
     draw();
     render();
+    mirror(); // un membre renommé ou supprimé change qui sonne
     form?.setPeople(choices['Assigné à'], renamed);
   }
   draw();
@@ -439,6 +509,7 @@ async function openBoard(id) {
   chrome(true);
   render();
   await catchUp();
+  mirror();
 }
 
 function openSettings() {
@@ -451,6 +522,7 @@ function openSettings() {
     h('button', { type: 'button', className: 'ghost', onclick: () => openMembers() }, '👥 Membres'),
     !demo && h('div', { className: 'stack' },
       h('p', {}, `${session.email} — tu es « ${me} »`),
+      ...agendaButtons(),
       h('a', { className: 'ghost button', href: `https://docs.google.com/spreadsheets/d/${board.id}/edit`, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir la feuille Google (pour la partager)'),
       h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); store.set(userKey('active'), null); showBoards(); } }, 'Changer de tableau'),
       h('button', { type: 'button', className: 'ghost', onclick: () => { store.set(userKey(`me.${board.id}`), null); closeDialog(); openBoard(board.id).catch((e) => toast(friendly(e))); } }, 'Changer qui je suis'),

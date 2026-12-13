@@ -145,6 +145,25 @@ class FakeGoogle:
     """Feuilles en mémoire, avec les droits de partage appliqués comme le ferait Google."""
     def __init__(self):
         self.sheets, self.gemini_calls, self.user = {}, [], ('alex@exemple.test', 'Alex')
+        self.calendars, self.events, self.serial, self.revoked = [], {}, 0, False
+
+    def agenda(self, req, reply):
+        if self.revoked: return reply({'error': {'message': 'insufficient scopes'}}, 403)
+        path = urlparse(req.url).path
+        if path.endswith('/calendarList'): return reply({'items': self.calendars})
+        if path.endswith('/calendars'):
+            self.calendars.append({**req.post_data_json, 'id': 'agenda1'})
+            return reply(self.calendars[-1])
+        eid = path.split('/events/')[1] if '/events/' in path else None
+        if req.method == 'GET': return reply({'items': list(self.events.values())})
+        if req.method == 'DELETE':
+            del self.events[eid]
+            return reply({})
+        if not eid:
+            self.serial += 1
+            eid = f'ev{self.serial}'
+        self.events[eid] = {**req.post_data_json, 'id': eid}
+        return reply(self.events[eid])
 
     def rights(self, sid):
         sheet = self.sheets.get(sid)
@@ -154,6 +173,7 @@ class FakeGoogle:
         req, url = route.request, unquote(route.request.url)
         def reply(body, status=200):
             route.fulfill(status=status, content_type='application/json', body=json.dumps(body), headers={'access-control-allow-origin': '*'})
+        if 'calendar/v3' in url: return self.agenda(req, reply)
         if 'userinfo' in url: return reply({'email': self.user[0], 'given_name': self.user[1]})
         if 'generativelanguage' in url:
             self.gemini_calls.append(req.headers.get('x-goog-api-key'))
@@ -318,12 +338,58 @@ def google(browser, errors):
     assert fake.sheets['autre']['tabs']['Tâches'] == [['Nom', 'Prix']]
     print('OK  Google simulé : connexion, création, Gemini, partage, signature, lecture seule, mauvaise feuille, texte non exécuté')
 
+def add_dated(page, title, time, expected):
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill(title)
+    page.locator('input[name="date"]').fill('2027-01-10')
+    page.locator('input[name="time"]').fill(time)
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text(f'Ajoutée : {expected}')
+
+def agenda(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    add_dated(page, 'appeler le garage', '10:00', 'T-001')
+    assert fake.calendars == []                                  # rien sans activation
+    page.locator('#settings').click()
+    page.locator('#agenda').click()
+    assert 'calendar' not in page.evaluate('window.__scope')     # l'explication vient avant Google
+    shot(page, 'agenda')
+    page.locator('#authorize').click()
+    expect(page.locator('#toast')).to_contain_text('à jour')
+    assert 'calendar.app.created' in page.evaluate('window.__scope')
+    assert [e['extendedProperties']['private']['taskId'] for e in fake.events.values()] == ['T-001'], fake.events
+    add_dated(page, 'rapporter le colis', '11:00', 'T-002')
+    page.wait_for_timeout(500)
+    assert len(fake.events) == 2, fake.events
+    page.locator('[data-section="mine"] .card', has_text='garage').locator('.check').click()
+    page.wait_for_timeout(1000)
+    assert len(fake.events) == 1 and len(fake.calendars) == 1, fake.events
+    fake.revoked = True
+    add_dated(page, 'arroser', '08:00', 'T-003')
+    expect(page.locator('#toast')).to_contain_text('accès refusé')
+    page.locator('#settings').click()
+    expect(page.locator('#agenda')).to_contain_text('Réactiver')
+    fake.revoked = False
+    page.locator('#agenda').click()
+    page.locator('#authorize').click()
+    expect(page.locator('#toast')).to_contain_text('à jour')
+    assert len(fake.events) == 2, fake.events
+    page.locator('#settings').click()
+    page.locator('#agendaoff').click()
+    expect(page.locator('#toast')).to_contain_text('événements retirés')
+    assert fake.events == {}, fake.events
+    print('OK  agenda : activation expliquée, miroir, tâche faite retirée, accès révoqué, arrêt')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
     demo(browser, errors)
     google(browser, errors)
     overdue_recurrence(browser, errors)
+    agenda(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.

@@ -2,6 +2,8 @@
 // c'est-à-dire uniquement les feuilles créées par l'outil ou choisies par la personne.
 const FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const SCOPES = `openid email profile ${FILE_SCOPE}`;
+// Demandées seulement quand la personne active les rappels par l'agenda.
+const CALENDAR_SCOPES = ['https://www.googleapis.com/auth/calendar.app.created', 'https://www.googleapis.com/auth/calendar.calendarlist.readonly'];
 const loaded = new Map();
 
 function script(src) {
@@ -20,12 +22,12 @@ function script(src) {
 // À appeler avant le clic, sinon le navigateur bloque la fenêtre de connexion.
 export const preload = () => script('https://accounts.google.com/gsi/client');
 
-export async function signIn(clientId) {
+export async function signIn(clientId, { calendar = false } = {}) {
   await preload();
   const response = await new Promise((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: SCOPES,
+      scope: calendar ? [SCOPES, ...CALENDAR_SCOPES].join(' ') : SCOPES,
       callback: (r) => (r.error ? reject(new Error(r.error_description ?? r.error)) : resolve(r)),
       error_callback: () => reject(new Error('Connexion annulée ou fenêtre bloquée.')),
     });
@@ -37,7 +39,10 @@ export async function signIn(clientId) {
   const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${response.access_token}` } });
   if (!info.ok) throw new Error('Google n\'a pas confirmé ton identité.');
   const { email, given_name: name = '' } = await info.json();
-  return { token: response.access_token, expires: Date.now() + (response.expires_in - 60) * 1000, email, name };
+  return {
+    token: response.access_token, expires: Date.now() + (response.expires_in - 60) * 1000, email, name,
+    calendar: google.accounts.oauth2.hasGrantedAllScopes(response, ...CALENDAR_SCOPES),
+  };
 }
 
 export async function pickSheet({ apiKey, appId }, token) {
