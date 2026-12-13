@@ -1,0 +1,59 @@
+// Carte d'une tâche : case à cocher, glissements et appui long.
+import { h } from './dom.js';
+import { swipeActions } from './actions.js';
+
+const LABELS = { done: '✓ Fait', postpone: 'Demain →', claim: '✋ Je m\'en occupe', cancel: 'Supprimer' };
+const DAY = new Intl.DateTimeFormat('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' });
+
+export function when(due) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/.exec(due);
+  return m ? `${DAY.format(new Date(+m[1], +m[2] - 1, +m[3]))}${m[4] ? ` · ${m[4]}` : ''}` : due;
+}
+
+export function card(task, { me, late, readOnly, onAction, onDetail }) {
+  const actions = readOnly || task.pending ? { left: null, right: null } : swipeActions(task, me);
+  const done = task['Statut'] === 'Fait';
+  const meta = [when(task['Échéance']), task['Assigné à'] !== me && task['Assigné à'], task['Lieu'], task['Priorité'] === 'Haute' && '❗ Haute'].filter(Boolean);
+
+  const check = h('input', {
+    type: 'checkbox', className: 'check', checked: done,
+    disabled: readOnly || task.pending || task['Statut'] === 'Annulé',
+    'aria-label': `Fait : ${task['Tâche']}`,
+    onchange: () => onAction(done ? 'reopen' : 'done', task),
+  });
+  const front = h('div', { className: 'front', tabIndex: 0, onkeydown: (e) => e.key === 'Enter' && e.target === front && onDetail(task) },
+    check,
+    h('div', { className: 'body' }, h('div', { className: 'title' }, task['Tâche']), meta.length > 0 && h('div', { className: 'meta' }, meta.join(' · '))));
+  const behind = h('div', { className: 'behind', 'aria-hidden': 'true' },
+    h('span', {}, LABELS[actions.right] ?? ''), h('span', {}, LABELS[actions.left] ?? ''));
+  const el = h('article', { className: `card${late ? ' late' : ''}${done ? ' done' : ''}${task.pending ? ' pending' : ''}`, 'data-id': task['ID'] }, behind, front);
+
+  let start = null, dx = 0, timer;
+  const reset = () => { clearTimeout(timer); start = null; dx = 0; front.style.transform = ''; front.style.filter = ''; el.removeAttribute('data-swipe'); };
+  front.addEventListener('pointerdown', (e) => {
+    if (e.target === check || e.button > 0) return;
+    start = { x: e.clientX, y: e.clientY };
+    timer = setTimeout(() => { reset(); onDetail(task); }, 500);
+  });
+  front.addEventListener('pointermove', (e) => {
+    if (!start) return;
+    const x = e.clientX - start.x, y = e.clientY - start.y;
+    if (Math.abs(x) > 8 || Math.abs(y) > 8) clearTimeout(timer);
+    if (Math.abs(x) <= Math.abs(y)) return;
+    dx = (x < 0 ? actions.left : actions.right) ? x : 0;
+    if (dx) {
+      front.setPointerCapture(e.pointerId);
+      el.dataset.swipe = dx < 0 ? 'left' : 'right';
+    }
+    front.style.transform = `translateX(${dx}px)`;
+    front.style.filter = dx > 0 && actions.right === 'postpone' ? `grayscale(${Math.min(1, dx / 90)})` : '';
+  });
+  front.addEventListener('pointerup', () => {
+    const action = Math.abs(dx) > 90 ? (dx < 0 ? actions.left : actions.right) : null;
+    reset();
+    if (action) onAction(action, task);
+  });
+  front.addEventListener('pointercancel', reset);
+  front.addEventListener('contextmenu', (e) => e.preventDefault());
+  return el;
+}

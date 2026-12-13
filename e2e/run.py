@@ -1,0 +1,278 @@
+"""Tests navigateur. Lancer : python3 e2e/run.py (Playwright + Chromium requis).
+Google est simulé : aucune donnée ne sort de la machine."""
+import json, re, sys, threading, functools, pathlib
+from datetime import datetime
+from urllib.parse import unquote, urlparse
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SHOTS = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else None
+
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(ROOT)))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+URL = f'http://127.0.0.1:{server.server_port}/'
+
+SPEECH = """window.SpeechRecognition = window.webkitSpeechRecognition = class {
+  start() { setTimeout(() => { this.onresult({ results: [[{ transcript: window.__said }]] }); this.onend(); }, 20); } };"""
+
+def shot(page, name):
+    if SHOTS: page.screenshot(path=str(SHOTS / f'{name}.png'))
+
+def new_page(browser, errors, dark=False):
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark' if dark else 'light', locale='fr-CA')
+    ctx.add_init_script(SPEECH)
+    page = ctx.new_page()
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+    return page
+
+def card(page, section, text):
+    return page.locator(f'[data-section="{section}"] .card', has_text=text)
+
+def swipe(page, locator, dx):
+    locator.locator('.front').evaluate("el => el.scrollIntoView({block: 'center'})")   # hors de la barre du bas
+    box = locator.locator('.front').bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+    page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x + dx / 2, y, steps=4); page.mouse.move(x + dx, y, steps=4); page.mouse.up()
+
+def demo(browser, errors):
+    page = new_page(browser, errors)
+    page.goto(URL + '?demo')
+    expect(card(page, 'overdue', 'bibliothèque')).to_be_visible()
+    expect(card(page, 'unassigned', 'bacs')).to_be_visible()
+    shot(page, 'accueil')
+
+    swipe(page, card(page, 'mine', 'Glisse-moi'), -160)
+    expect(card(page, 'mine', 'Glisse-moi')).to_have_count(0)
+    page.locator('#toast button').click()                      # Annuler
+    expect(card(page, 'mine', 'Glisse-moi')).to_have_count(1)
+
+    swipe(page, card(page, 'unassigned', 'bacs'), -160)        # Je m'en occupe
+    expect(card(page, 'mine', 'bacs')).to_have_count(1)
+    swipe(page, card(page, 'overdue', 'bibliothèque'), 160)    # Demain
+    expect(card(page, 'overdue', 'bibliothèque')).to_have_count(0)
+    expect(card(page, 'mine', 'bibliothèque')).to_have_count(1)
+    card(page, 'mine', 'bacs').locator('.check').click()
+    expect(card(page, 'mine', 'bacs')).to_have_count(0)
+
+    page.locator('#add').click()                               # dictée : confirmation obligatoire
+    page.evaluate("window.__said = 'appeler le garage demain à 10h'")
+    page.locator('.mic').click()
+    expect(page.locator('input[name="Tâche"]')).to_have_value('appeler le garage')
+    expect(page.locator('input[name="time"]')).to_have_value('10:00')
+    expect(page.locator('.chips')).to_contain_text("Voici ce que j'ai compris")
+    expect(page.locator('.card', has_text='garage')).to_have_count(0)
+    shot(page, 'dictee')
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(card(page, 'mine', 'appeler le garage')).to_have_count(1)
+
+    front = card(page, 'mine', 'garage').locator('.front')     # appui long = détail
+    front.evaluate("el => el.scrollIntoView({block: 'center'})")
+    box = front.bounding_box()
+    page.mouse.move(box['x'] + 100, box['y'] + 20); page.mouse.down(); page.wait_for_timeout(700); page.mouse.up()
+    expect(page.locator('dialog dt')).to_have_count(21)
+    page.get_by_role('button', name='Modifier').click()
+    page.locator('select[name="Priorité"]').select_option('Haute')
+    page.get_by_role('button', name='Enregistrer').click()
+    expect(card(page, 'mine', 'garage')).to_contain_text('Haute')
+
+    page.locator('#add').click()                               # rendez-vous toujours assigné
+    page.locator('select[name="Type"]').select_option('Rendez-vous')
+    assert 'Non assigné' not in page.locator('select[name="Assigné à"] option').all_inner_texts()
+    for i in range(1):
+        page.get_by_role('button', name='Fermer').click()
+
+    for i in range(11):
+        page.locator('#add').click()
+        page.locator('input[name="Tâche"]').fill(f'série {i:02d}')
+        page.get_by_role('button', name='Ajouter', exact=True).click()
+    page.locator('[data-tab="all"]').click()
+    expect(page.locator('[data-section="allTasks"] .pager')).to_contain_text('Page 1 sur 2')
+    expect(page.locator('[data-section="allTasks"] .card')).to_have_count(10)
+    page.locator('[data-tab="search"]').click()
+    page.locator('#query').fill('clinique')
+    expect(page.locator('[data-section="search"] .card')).to_have_count(1)
+
+    page.locator('[data-tab="home"]').click()
+    page.locator('#palette').click()
+    page.get_by_role('button', name='Framboise').click()
+    expect(page.locator('#themes')).to_be_visible()
+    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#be185d'
+
+    dark = new_page(browser, errors, dark=True)
+    dark.goto(URL + '?demo')
+    expect(dark.locator('.card').first).to_be_visible()
+    shot(dark, 'sombre')
+    print('OK  mode démo : gestes, annulation, dictée, détail, modification, pages, recherche, thèmes')
+
+class FakeGoogle:
+    """Feuilles en mémoire, avec les droits de partage appliqués comme le ferait Google."""
+    def __init__(self):
+        self.sheets, self.gemini_calls, self.user = {}, [], ('alex@exemple.test', 'Alex')
+
+    def rights(self, sid):
+        sheet = self.sheets.get(sid)
+        return sheet and sheet['access'].get(self.user[0])
+
+    def handle(self, route):
+        req, url = route.request, unquote(route.request.url)
+        def reply(body, status=200):
+            route.fulfill(status=status, content_type='application/json', body=json.dumps(body), headers={'access-control-allow-origin': '*'})
+        if 'userinfo' in url: return reply({'email': self.user[0], 'given_name': self.user[1]})
+        if 'generativelanguage' in url:
+            self.gemini_calls.append(req.headers.get('x-goog-api-key'))
+            out = {'Tâche': 'Acheter du lait', 'Catégorie': 'Courses', 'Priorité': 'Haute'}
+            return reply({'candidates': [{'content': {'parts': [{'text': json.dumps(out)}]}}]})
+        if 'drive/v3' in url:
+            sid = re.search(r'files/([^?]+)', url).group(1)
+            return reply({'capabilities': {'canEdit': self.rights(sid) == 'writer'}})
+        assert req.headers.get('authorization') == 'Bearer jeton'
+        path = urlparse(req.url).path
+        if req.method == 'POST' and path.endswith('/spreadsheets'):
+            body = req.post_data_json
+            sid = f'feuille{len(self.sheets) + 1}'
+            self.sheets[sid] = {'title': body['properties']['title'], 'access': {self.user[0]: 'writer'},
+                                'tabs': {s['properties']['title']: [] for s in body['sheets']}}
+            return reply({'spreadsheetId': sid})
+        sid = path.split('/spreadsheets/')[1].split('/')[0]
+        if not self.rights(sid): return reply({'error': {'message': 'The caller does not have permission'}}, 403)
+        sheet = self.sheets[sid]
+        if req.method == 'GET' and '/values/' not in path: return reply({'properties': {'title': sheet['title']}})
+        if req.method == 'POST' and self.rights(sid) != 'writer': return reply({'error': {'message': 'read only'}}, 403)
+        def cells(a1):
+            tab, ref = re.match(r"'?(.*?)'?!(.*)", a1).groups()
+            m = re.match(r'([A-Z])(\d*)(?::([A-Z])(\d*))?', ref)
+            return sheet['tabs'].get(tab), ord(m[1]) - 65, int(m[2] or 1) - 1, ord(m[3] or m[1]) - 65, int(m[4]) - 1 if m[4] else None
+        if url.endswith('values:batchUpdate'):
+            assert req.post_data_json['valueInputOption'] == 'RAW'
+            for item in req.post_data_json['data']:
+                rows, c, r, _, _ = cells(item['range'])
+                for i, line in enumerate(item['values']):
+                    while len(rows) <= r + i: rows.append([])
+                    row = rows[r + i]
+                    row.extend([''] * (c + len(line) - len(row)))
+                    row[c:c + len(line)] = line
+            return reply({})
+        if ':append' in url:
+            assert 'valueInputOption=RAW' in url
+            tab = re.search(r"values/'(.*?)'!", url)[1]
+            sheet['tabs'][tab].append(req.post_data_json['values'][0])
+            return reply({'updates': {'updatedRange': f"'{tab}'!A{len(sheet['tabs'][tab])}:W{len(sheet['tabs'][tab])}"}})
+        a1 = url.split('/values/')[1]
+        rows, c, r, c2, r2 = cells(a1)
+        if rows is None: return reply({'error': {'message': 'Unable to parse range'}}, 400)
+        return reply({'values': [row[c:c2 + 1] for row in rows[r:(r2 + 1) if r2 is not None else None]]})
+
+GSI = """window.google = window.google || {}; google.accounts = { oauth2: {
+  initTokenClient: (o) => ({ requestAccessToken: () => { window.__scope = o.scope; o.callback({ access_token: 'jeton', expires_in: 3600 }); } }),
+  hasGrantedAllScopes: () => true } };"""
+PICKER = """window.google = window.google || {}; window.gapi = { load: (n, cb) => cb() };
+google.picker = { ViewId: { SPREADSHEETS: 's' }, Action: { PICKED: 'picked', CANCEL: 'cancel' },
+  DocsView: class { setOwnedByMe() { return this; } setLabel() { return this; } },
+  PickerBuilder: class { constructor() { for (const m of ['setDeveloperKey','setAppId','setOAuthToken','setLocale','addView']) this[m] = () => this; }
+    setCallback(cb) { this.cb = cb; return this; }
+    build() { return { setVisible: () => this.cb({ action: 'picked', docs: [{ id: window.__pick, name: 'partagée' }] }) }; } } };"""
+CONFIG = "export default { clientId: 'x.apps.googleusercontent.com', apiKey: 'cle-picker', appId: '123' };"
+
+def visitor(browser, errors, fake):
+    page = new_page(browser, errors)
+    page.route(re.compile(r'/js/config\.js$'), lambda r: r.fulfill(content_type='text/javascript', body=CONFIG))
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.fulfill(content_type='text/javascript', body=GSI))
+    page.route('https://apis.google.com/js/api.js', lambda r: r.fulfill(content_type='text/javascript', body=PICKER))
+    page.route(re.compile(r'https://[a-z]+\.googleapis\.com/.*'), fake.handle)
+    page.goto(URL)
+    return page
+
+def add(page, title, expected):
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill(title)
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text(f'Ajoutée : {expected}')
+
+def google(browser, errors):
+    fake = FakeGoogle()
+    alex = visitor(browser, errors, fake)
+    alex.locator('#signin').click()
+    alex.locator('#create').click()
+    expect(alex.locator('#boardname')).to_have_text('Mes tâches')
+    assert alex.evaluate('window.__scope').split() == ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/drive.file']
+
+    alex.locator('#settings').click()
+    alex.locator('#key').fill('ma-cle-gemini')
+    alex.locator('#savekey').click()
+    alex.locator('#add').click()
+    alex.locator('input[name="Tâche"]').fill('il faut du lait demain')
+    alex.get_by_role('button', name='Analyser le message').click()
+    expect(alex.locator('input[name="Tâche"]')).to_have_value('Acheter du lait')
+    alex.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(alex.locator('#toast')).to_contain_text('T-001')
+    tasks = fake.sheets['feuille1']['tabs']['Tâches']
+    assert tasks[1][0] == 'T-001' and tasks[1][9] == 'Alex' and tasks[1][21] == 'alex@exemple.test', tasks[1]
+    assert fake.gemini_calls == ['ma-cle-gemini']
+    add(alex, '<img src=x onerror="window.__pwn=1">', 'T-002')
+    expect(alex.locator('.title', has_text='<img')).to_have_count(1)
+    assert alex.evaluate('window.__pwn') is None
+    alex.reload()
+    expect(alex.locator('#boardname')).to_have_text('Mes tâches')      # session et tableau retenus
+
+    fake.user = ('sam@exemple.test', 'Sam')                            # pas encore partagée
+    sam = visitor(browser, errors, fake)
+    sam.locator('#signin').click()
+    sam.evaluate("window.__pick = 'feuille1'")
+    sam.locator('#pick').click()
+    expect(sam.locator('#toast')).to_contain_text('Google refuse')
+    fake.sheets['feuille1']['access']['sam@exemple.test'] = 'writer'   # partage Google
+    sam.locator('#pick').click()
+    sam.locator('select[name="known"]').select_option('Autre nom')
+    sam.locator('input[name="other"]').fill('Sam')
+    sam.locator('#identity').click()
+    expect(sam.locator('#boardname')).to_have_text('Mes tâches')
+    add(sam, 'tâche de Sam', 'T-003')
+    assert tasks[3][0] == 'T-003' and tasks[3][9] == 'Sam' and tasks[3][21] == 'sam@exemple.test', tasks[3]
+    expect(sam.locator('.card', has_text='tâche de Sam').first.locator('.body')).to_have_text('tâche de Sam')   # pas de « 0 » parasite
+    assert 'Sam' in fake.sheets['feuille1']['tabs']['Schéma'][4][5], fake.sheets['feuille1']['tabs']['Schéma'][4]
+    sam.locator('[data-tab="all"]').click()
+    sam.locator('.card', has_text='Acheter du lait').locator('.check').click()
+    sam.wait_for_timeout(500)
+    assert tasks[1][5] == 'Fait' and tasks[1][22].startswith('sam@exemple.test'), tasks[1]
+
+    sam.evaluate("(() => { const s = JSON.parse(localStorage.getItem('tp.session')); s.expires = 1; localStorage.setItem('tp.session', JSON.stringify(s)); })()")
+    sam.reload()
+    expect(sam.locator('.banner')).to_contain_text('expiré')
+    sam.locator('#signin').click()
+    expect(sam.locator('#boardname')).to_have_text('Mes tâches')
+    sam.evaluate("Date.now = ((real) => () => real() + 3600e3)(Date.now)")     # une heure plus tard, page restée ouverte
+    sam.locator('#add').click()
+    expect(sam.locator('dialog form')).to_have_count(0)                        # on reconnecte AVANT de taper
+    expect(sam.locator('.banner')).to_contain_text('expiré')
+
+    fake.sheets['feuille1']['access']['sam@exemple.test'] = 'reader'
+    sam.reload()
+    expect(sam.locator('.banner')).to_contain_text('Lecture seule')
+    expect(sam.locator('#add')).to_be_hidden()
+    shot(sam, 'lecture-seule')
+
+    fake.sheets['autre'] = {'title': 'Budget', 'access': {'sam@exemple.test': 'writer'}, 'tabs': {'Tâches': [['Nom', 'Prix']]}}
+    sam.locator('#settings').click()
+    sam.get_by_role('button', name='Changer de tableau').click()
+    sam.evaluate("window.__pick = 'autre'")
+    sam.locator('#pick').click()
+    expect(sam.locator('#toast')).to_contain_text('bonnes colonnes')
+    assert fake.sheets['autre']['tabs']['Tâches'] == [['Nom', 'Prix']]
+    print('OK  Google simulé : connexion, création, Gemini, partage, signature, lecture seule, mauvaise feuille, texte non exécuté')
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    errors = []
+    demo(browser, errors)
+    google(browser, errors)
+    browser.close()
+server.shutdown()
+# Les 403 volontaires du scénario de partage apparaissent dans la console.
+unexpected = [e for e in errors if not re.search(r'status of 40[03]', e)]
+assert not unexpected, unexpected
+print('OK  aucune erreur JavaScript')

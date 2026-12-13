@@ -1,0 +1,417 @@
+import config from './config.js';
+import { h, select, option, store } from './dom.js';
+import { card, when } from './card.js';
+import { taskForm } from './form.js';
+import { createStore } from './store.js';
+import { sheetsApi } from './sheets.js';
+import { demoApi, DEMO_ME } from './demo.js';
+import * as google_ from './google.js';
+import { interpret } from './gemini.js';
+import * as views from './views.js';
+import { changesFor, validate, defaults, REMEMBERED } from './actions.js';
+import { COLUMNS, UNASSIGNED, BASE_CHOICES, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName } from './schema.js';
+import { formatDate, weekDays, addDays } from './dates.js';
+import { THEMES, NEUTRAL } from './themes.js';
+import { celebrate, softly } from './effects.js';
+
+const demo = new URLSearchParams(location.search).has('demo');
+const configured = Boolean(config.clientId && config.apiKey && config.appId);
+const $ = (id) => document.getElementById(id);
+const main = $('main'), dialog = $('dialog'), toastBox = $('toast');
+
+let session = demo ? null : store.get('session');
+let api, board, repo, me;
+let tasks = [], choices = BASE_CHOICES, readOnly = false;
+let writes = 0, revision = 0;
+const ui = { tab: 'home', day: formatDate(new Date()), person: '', sort: 'due', showDone: false, query: '', pages: {} };
+
+const signedIn = () => session && session.expires > Date.now();
+const token = () => {
+  if (signedIn()) return session.token;
+  throw Object.assign(new Error('Ta connexion Google a expiré.'), { status: 401 });
+};
+const userKey = (name) => `${name}.${demo ? 'demo' : session.email}`;
+
+// ---------- Thème ----------
+function applyTheme() {
+  const theme = THEMES.find((t) => t.id === store.get('theme')) ?? THEMES[0];
+  const mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  for (const [k, v] of Object.entries({ ...NEUTRAL[mode], accent: theme[mode].accent, 'on-accent': theme[mode].onAccent })) {
+    document.documentElement.style.setProperty(`--${k}`, v);
+  }
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+$('palette').addEventListener('click', () => {
+  const panel = $('themes');
+  panel.hidden = !panel.hidden;
+});
+$('themes').append(...THEMES.map((t) => h('button', { type: 'button', onclick: () => { store.set('theme', t.id); applyTheme(); } },
+  h('i', { style: `background:linear-gradient(90deg,${t.light.accent} 50%,${t.dark.accent} 50%)` }), t.name)));
+
+// ---------- Messages ----------
+let toastTimer;
+function toast(message, undo) {
+  clearTimeout(toastTimer);
+  toastBox.replaceChildren(h('span', {}, message), undo && h('button', { type: 'button', onclick: () => { toastBox.hidden = true; undo(); } }, 'Annuler') || '');
+  toastBox.hidden = false;
+  toastTimer = setTimeout(() => { toastBox.hidden = true; }, undo ? 5000 : 4000);
+}
+
+function openDialog(...content) {
+  dialog.replaceChildren(...content);
+  if (!dialog.open) dialog.showModal();
+}
+const closeDialog = () => dialog.close();
+
+function friendly(error) {
+  if (error.status === 401) return 'Ta connexion Google a expiré. Reconnecte-toi.';
+  if (error.status === 403) return 'Google refuse : tu n\'as pas le droit de modifier cette feuille.';
+  if (error.status === 404) return 'Feuille introuvable, ou pas partagée avec ce compte. Choisis-la de nouveau.';
+  return error.message;
+}
+
+// ---------- Données ----------
+async function refresh({ quiet = false } = {}) {
+  if (!repo || writes) return;
+  const asked = revision;
+  try {
+    const data = await repo.load();
+    if (asked !== revision) return; // une modification est arrivée pendant la lecture
+    tasks = data.tasks;
+    choices = withMe(data.choices);
+    render();
+    if (!quiet) toast('À jour');
+  } catch (error) {
+    if (error.status === 401) return showWelcome(friendly(error));
+    toast(friendly(error));
+  }
+}
+
+const withMe = (all) => (all['Assigné à'].includes(me) ? all : { ...all, 'Assigné à': [...all['Assigné à'], me] });
+
+// Reconnecter avant de taper : rien n'est perdu à l'enregistrement.
+function needsSignIn() {
+  if (demo || (session && session.expires > Date.now() + 120e3)) return false;
+  closeDialog();
+  showWelcome('Ta connexion Google a expiré. Reconnecte-toi.');
+  return true;
+}
+
+async function write(job) {
+  writes++;
+  revision++;
+  try {
+    await job();
+  } catch (error) {
+    if (error.status === 403) readOnly = true;
+    toast(`Non enregistré. ${friendly(error)}`);
+    writes--;
+    await refresh({ quiet: true });
+    return;
+  }
+  writes--;
+}
+
+// Affiché tout de suite, synchronisé ensuite.
+function apply(task, changes) {
+  Object.assign(task, changes);
+  render();
+  return write(() => repo.update(task['ID'], changes));
+}
+
+function act(action, task) {
+  if (needsSignIn()) return;
+  const changes = changesFor(action, task, me);
+  const previous = Object.fromEntries(Object.keys(changes).map((k) => [k, task[k]]));
+  const id = task['ID'];
+  apply(task, changes);
+  const messages = { postpone: 'Reportée à demain', claim: 'C\'est à toi', cancel: 'Supprimée', reopen: 'Remise à faire' };
+  let message = messages[action];
+  if (action === 'done') message = celebrate();
+  if (action === 'postpone') softly();
+  toast(message, () => apply(tasks.find((t) => t['ID'] === id) ?? task, previous));
+}
+
+function analyze(text) {
+  return interpret(text, { key: store.get(userKey('key'), ''), choices });
+}
+
+function openForm(existing) {
+  if (needsSignIn()) return;
+  const lastKey = userKey(`last.${board.id}`);
+  const task = existing ?? defaults(me, store.get(lastKey, {}));
+  openDialog(taskForm({
+    task, choices, analyze, editing: Boolean(existing), onClose: closeDialog,
+    onSubmit: (values, initial) => {
+      closeDialog();
+      if (existing) {
+        const typed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== initial[k]));
+        if (!Object.keys(typed).length) return;
+        const next = validate({ ...existing, ...typed }, me);
+        const changes = Object.fromEntries(COLUMNS.filter((c) => next[c] !== existing[c]).map((c) => [c, next[c]]));
+        apply(existing, changes).then(() => toast('Enregistré'));
+      } else {
+        const draft = validate({ ...task, ...values, 'Créé par': me }, me);
+        store.set(lastKey, Object.fromEntries(REMEMBERED.map((k) => [k, draft[k]])));
+        const shown = { ...draft, 'ID': `nouveau-${Date.now()}`, pending: true };
+        tasks.push(shown);
+        render();
+        write(async () => {
+          Object.assign(shown, await repo.create(draft), { pending: false });
+          render();
+          toast(`Ajoutée : ${shown['ID']}`);
+        });
+      }
+    },
+  }));
+}
+
+function openDetail(task) {
+  const link = /^https?:\/\//i.test(task['Lien']);
+  openDialog(h('div', { className: 'detail' },
+    h('h2', {}, task['Tâche']),
+    h('dl', {}, COLUMNS.flatMap((c) => [h('dt', {}, c), h('dd', {}, c === 'Lien' && link ? h('a', { href: task[c], target: '_blank', rel: 'noopener noreferrer' }, task[c]) : task[c] || '—')])),
+    task.createdBy && h('p', { className: 'hint' }, `Créée par le compte ${task.createdBy}`),
+    task.modifiedBy && h('p', { className: 'hint' }, `Dernière modification : ${task.modifiedBy}`),
+    h('div', { className: 'actions' },
+      h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, 'Fermer'),
+      !readOnly && !task.pending && task['Statut'] !== 'Annulé' && h('button', { type: 'button', className: 'ghost danger', onclick: () => { closeDialog(); act('cancel', task); } }, 'Supprimer'),
+      !readOnly && !task.pending && h('button', { type: 'button', className: 'primary', onclick: () => openForm(task) }, 'Modifier'))));
+}
+
+// ---------- Vues ----------
+function section(key, label, list, { late = false, empty = '' } = {}) {
+  if (!list.length && !empty) return null;
+  const { items, page, pages } = views.paginate(list, ui.pages[key] ?? 1);
+  const go = (p) => { ui.pages[key] = p; render(); };
+  return h('section', { className: late ? 'late' : '', 'data-section': key },
+    h('h2', {}, label, h('small', {}, String(list.length))),
+    items.map((t) => card(t, { me, late, readOnly, onAction: act, onDetail: openDetail })),
+    !list.length && h('p', { className: 'hint' }, empty),
+    pages > 1 && h('nav', { className: 'pager' },
+      h('button', { type: 'button', disabled: page === 1, onclick: () => go(page - 1) }, 'Précédent'),
+      h('span', {}, `Page ${page} sur ${pages}`),
+      h('button', { type: 'button', disabled: page === pages, onclick: () => go(page + 1) }, 'Suivant')));
+}
+
+function calendar() {
+  const today = formatDate(new Date());
+  const move = (n) => { ui.day = addDays(ui.day, n); render(); };
+  return h('div', { className: 'week' },
+    h('button', { type: 'button', 'aria-label': 'Semaine précédente', onclick: () => move(-7) }, '‹'),
+    weekDays(ui.day).map((iso) => {
+      const count = views.onDay(tasks, iso).filter((t) => t['Statut'] !== 'Fait').length;
+      const d = new Date(`${iso}T12:00`);
+      return h('button', {
+        type: 'button', 'data-day': iso, className: [iso === ui.day && 'selected', iso === today && 'today'].filter(Boolean).join(' '),
+        'aria-label': `${when(iso)}, ${count} à faire`, onclick: () => { ui.day = iso; render(); },
+      }, h('span', {}, d.toLocaleDateString('fr-CA', { weekday: 'narrow' })), h('b', {}, String(d.getDate())), h('i', {}, count ? '•' : ''));
+    }),
+    h('button', { type: 'button', 'aria-label': 'Semaine suivante', onclick: () => move(7) }, '›'));
+}
+
+function renderHome() {
+  const view = views.home(tasks, me);
+  return [
+    calendar(),
+    section('day', ui.day === formatDate(new Date()) ? 'Aujourd\'hui' : when(ui.day), views.onDay(tasks, ui.day), { empty: 'Rien de prévu.' }),
+    section('overdue', 'En retard', view.overdue, { late: true }),
+    section('mine', 'Mes tâches', view.tasks, { empty: 'Rien pour toi. Profites-en.' }),
+    section('appointments', 'Rendez-vous', view.appointments),
+    section('unassigned', 'Non assigné', view.unassigned),
+  ];
+}
+
+function renderAll() {
+  const people = choices['Assigné à'];
+  const list = views.sort(views.filter(tasks, ui), ui.sort);
+  const change = (key, value) => { ui[key] = value; ui.pages = {}; render(); };
+  const sorts = { due: 'Échéance', priority: 'Priorité', person: 'Personne', category: 'Catégorie' };
+  return [
+    h('div', { className: 'filters' },
+      h('label', {}, 'Personne', h('select', { onchange: (e) => change('person', e.target.value) }, option('', 'Tous', !ui.person), people.map((p) => option(p, p, p === ui.person)))),
+      h('label', {}, 'Trier par', h('select', { onchange: (e) => change('sort', e.target.value) }, Object.entries(sorts).map(([v, l]) => option(v, l, v === ui.sort)))),
+      h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: ui.showDone, onchange: (e) => change('showDone', e.target.checked) }), 'Terminées')),
+    section('allTasks', 'Tâches', list.filter((t) => t['Type'] !== 'Rendez-vous'), { empty: 'Aucune tâche.' }),
+    section('allAppointments', 'Rendez-vous', list.filter((t) => t['Type'] === 'Rendez-vous'), { empty: 'Aucun rendez-vous.' }),
+  ];
+}
+
+function renderSearch() {
+  const results = h('div', {});
+  const fill = () => results.replaceChildren(...[section('search', 'Résultats', views.search(tasks, ui.query), { empty: ui.query ? 'Rien trouvé.' : 'Écris un mot.' })]);
+  fill();
+  return [h('input', { type: 'search', id: 'query', placeholder: 'Chercher…', 'aria-label': 'Chercher', value: ui.query, oninput: (e) => { ui.query = e.target.value; ui.pages.search = 1; fill(); } }), results];
+}
+
+function render() {
+  if (!repo) return;
+  if (ui.tab === 'search' && $('query') === document.activeElement) return;
+  const content = { home: renderHome, all: renderAll, search: renderSearch }[ui.tab]();
+  main.replaceChildren(...[
+    demo && h('p', { className: 'banner' }, 'Mode démo : données fictives, rien n\'est envoyé à Google.'),
+    readOnly && h('p', { className: 'banner' }, 'Lecture seule : cette feuille t\'est partagée sans droit de modification.'),
+    ...content,
+  ].filter(Boolean));
+  $('add').hidden = readOnly;
+  for (const b of $('tabs').children) b.setAttribute('aria-current', String(b.dataset.tab === ui.tab));
+}
+
+// ---------- Écrans de départ ----------
+function chrome(visible) {
+  for (const id of ['tabs', 'add', 'settings', 'refresh']) $(id).hidden = !visible;
+}
+
+function screen(...content) {
+  repo = null;
+  chrome(false);
+  $('boardname').textContent = 'Tâches partagées';
+  main.replaceChildren(h('div', { className: 'welcome' }, ...content.filter(Boolean)));
+}
+
+async function busy(button, job) {
+  button.disabled = true;
+  try { await job(); } catch (error) { toast(friendly(error)); }
+  button.disabled = false;
+}
+
+function showWelcome(message) {
+  if (configured) google_.preload().catch((e) => toast(e.message));
+  screen(
+    h('h1', {}, 'Tâches partagées'),
+    h('p', {}, 'Tes tâches dans ta propre feuille Google. Partage la feuille pour la partager avec d\'autres.'),
+    message && h('p', { className: 'banner' }, message),
+    configured
+      ? h('button', { type: 'button', className: 'primary', id: 'signin', onclick: (e) => busy(e.currentTarget, async () => {
+        session = await google_.signIn(config.clientId);
+        store.set('session', session);
+        await start();
+      }) }, 'Se connecter avec Google')
+      : h('p', { className: 'banner' }, 'La connexion Google n\'est pas encore configurée (voir le README, étapes 1 et 2).'),
+    h('a', { href: '?demo', className: 'ghost button' }, 'Essayer la démo'));
+}
+
+function remember(entry) {
+  const list = [entry, ...store.get(userKey('boards'), []).filter((b) => b.id !== entry.id)].slice(0, 8);
+  store.set(userKey('boards'), list);
+  store.set(userKey('active'), entry.id);
+}
+
+function showBoards() {
+  const known = store.get(userKey('boards'), []);
+  screen(
+    h('h1', {}, 'Choisir un tableau'),
+    h('p', {}, `Connecté : ${session.email}`),
+    ...known.map((b) => h('button', { type: 'button', className: 'ghost', onclick: (e) => busy(e.currentTarget, () => openBoard(b.id)) }, b.title)),
+    h('button', { type: 'button', className: 'primary', id: 'create', onclick: (e) => busy(e.currentTarget, async () => {
+      const t = templateSheets(session.name || 'Moi');
+      const id = await api.create('Mes tâches', { [TASKS_TAB]: t.tasks, [SCHEMA_TAB]: t.schema });
+      await openBoard(id);
+    }) }, 'Créer mon tableau'),
+    h('button', { type: 'button', className: 'ghost', id: 'pick', onclick: (e) => busy(e.currentTarget, async () => {
+      const chosen = await google_.pickSheet(config, token());
+      if (chosen) await openBoard(chosen.id);
+    }) }, 'Choisir une feuille (la mienne ou partagée)'),
+    h('button', { type: 'button', className: 'link', onclick: signOut }, 'Se déconnecter'));
+}
+
+function signOut() {
+  store.set('session', null);
+  session = null;
+  closeDialog();
+  showWelcome();
+}
+
+function askIdentity(names) {
+  return new Promise((resolve) => {
+    const known = select('known', [...names, 'Autre nom'], names[0]);
+    const other = h('input', { name: 'other', value: session?.name ?? '', 'aria-label': 'Ton nom' });
+    screen(
+      h('h1', {}, 'Dans cette feuille, qui es-tu ?'),
+      h('p', {}, 'Ce nom apparaît dans « Créé par » et sert à trouver tes tâches.'),
+      known, h('label', {}, 'Si tu choisis « Autre nom »', other),
+      h('button', { type: 'button', className: 'primary', id: 'identity', onclick: () => resolve(known.value === 'Autre nom' ? other.value.trim() || 'Moi' : known.value) }, 'Continuer'));
+  });
+}
+
+async function openBoard(id) {
+  const info = await api.info(id);
+  const email = demo ? 'demo@exemple' : session.email;
+  const candidate = createStore(api, id, { email });
+  const data = await candidate.load(); // vérifie les colonnes avant de retenir la feuille
+  const names = data.choices['Assigné à'].filter((n) => n !== UNASSIGNED);
+  me = demo ? DEMO_ME : store.get(userKey(`me.${id}`)) ?? matchName(session.name, names);
+  if (!me) me = await askIdentity(names);
+  if (!demo) { store.set(userKey(`me.${id}`), me); remember({ id, title: info.title }); }
+  if (info.canEdit && !demo) await candidate.addPerson(me);
+
+  board = { id, title: info.title };
+  repo = candidate;
+  readOnly = !info.canEdit;
+  tasks = data.tasks;
+  choices = withMe(data.choices);
+  ui.pages = {};
+  $('boardname').textContent = info.title;
+  chrome(true);
+  render();
+}
+
+function openSettings() {
+  const key = h('input', { type: 'password', value: store.get(userKey('key'), ''), placeholder: 'Colle ta clé ici', autocomplete: 'off', id: 'key' });
+  openDialog(h('div', {},
+    h('h2', {}, 'Réglages'),
+    h('label', {}, h('span', {}, 'Clé Gemini (gratuite)'), key),
+    h('p', { className: 'hint' }, 'Gardée dans ce navigateur seulement. ',
+      h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, 'Obtenir une clé')),
+    !demo && h('div', { className: 'stack' },
+      h('p', {}, `${session.email} — tu es « ${me} »`),
+      h('a', { className: 'ghost button', href: `https://docs.google.com/spreadsheets/d/${board.id}/edit`, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir la feuille Google (pour la partager)'),
+      h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); store.set(userKey('active'), null); showBoards(); } }, 'Changer de tableau'),
+      h('button', { type: 'button', className: 'ghost', onclick: () => { store.set(userKey(`me.${board.id}`), null); closeDialog(); openBoard(board.id).catch((e) => toast(friendly(e))); } }, 'Changer qui je suis'),
+      h('button', { type: 'button', className: 'ghost', onclick: signOut }, 'Se déconnecter')),
+    h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', id: 'savekey', onclick: () => {
+      store.set(userKey('key'), key.value.trim() || null);
+      closeDialog();
+      toast('Réglages enregistrés');
+    } }, 'Enregistrer'))));
+}
+
+// Tirer vers le bas pour actualiser.
+let pullFrom = null;
+addEventListener('touchstart', (e) => { pullFrom = scrollY === 0 && !dialog.open ? e.touches[0].clientY : null; }, { passive: true });
+addEventListener('touchend', (e) => { if (pullFrom != null && e.changedTouches[0].clientY - pullFrom > 110) refresh(); pullFrom = null; }, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !dialog.open) refresh({ quiet: true }); });
+
+// Évite de fermer la page pendant qu'un changement part vers Google.
+addEventListener('beforeunload', (e) => { if (writes && !demo) e.preventDefault(); });
+
+$('add').addEventListener('click', () => openForm());
+$('settings').addEventListener('click', openSettings);
+$('refresh').addEventListener('click', () => refresh());
+$('tabs').addEventListener('click', (e) => {
+  if (!e.target.dataset.tab) return;
+  ui.tab = e.target.dataset.tab;
+  ui.pages = {};
+  render();
+  scrollTo(0, 0);
+});
+
+async function start() {
+  if (demo) {
+    api = demoApi();
+    return openBoard('demo');
+  }
+  if (!signedIn()) return showWelcome(session ? 'Ta connexion a expiré. Reconnecte-toi.' : '');
+  api = sheetsApi(token);
+  const active = store.get(userKey('active'));
+  if (!active) return showBoards();
+  try {
+    await openBoard(active);
+  } catch (error) {
+    showBoards();
+    toast(friendly(error));
+  }
+}
+
+applyTheme();
+start();

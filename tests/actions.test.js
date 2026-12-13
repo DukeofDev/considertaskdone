@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { swipeActions, changesFor, validate, defaults } from '../js/actions.js';
+import { rowToTask } from '../js/schema.js';
+
+const NOW = new Date(2026, 11, 12, 15, 0);
+const task = (o) => ({ ...rowToTask(['T-001', 'x']), 'Statut': 'À faire', 'Type': 'Tâche', ...o });
+
+test('gestes selon l\'assignation', () => {
+  assert.deepEqual(swipeActions(task({ 'Assigné à': 'Alex' }), 'Alex'), { left: 'done', right: 'postpone' });
+  assert.deepEqual(swipeActions(task({ 'Assigné à': 'Non assigné' }), 'Alex'), { left: 'claim', right: 'cancel' });
+  assert.deepEqual(swipeActions(task({ 'Assigné à': 'Sam' }), 'Alex'), { left: null, right: null });
+  assert.deepEqual(swipeActions(task({ 'Assigné à': 'Alex', 'Statut': 'Fait' }), 'Alex'), { left: null, right: null });
+});
+
+test('Fait remplit Terminé le', () => {
+  assert.deepEqual(changesFor('done', task(), 'Alex', NOW), { 'Statut': 'Fait', 'Terminé le': '2026-12-12 15:00' });
+});
+
+test('Reporter : demain à la même heure, 9 h sans échéance', () => {
+  assert.deepEqual(changesFor('postpone', task({ 'Échéance': '2026-12-01 14:30' }), 'Alex', NOW), { 'Échéance': '2026-12-13 14:30' });
+  assert.deepEqual(changesFor('postpone', task(), 'Alex', NOW), { 'Échéance': '2026-12-13 09:00' });
+});
+
+test('Je m\'en occupe et supprimer (Annulé, jamais de ligne effacée)', () => {
+  assert.deepEqual(changesFor('claim', task(), 'Alex', NOW), { 'Assigné à': 'Alex' });
+  assert.deepEqual(changesFor('cancel', task(), 'Alex', NOW), { 'Statut': 'Annulé' });
+});
+
+test('décocher rouvre la tâche', () => {
+  assert.deepEqual(changesFor('reopen', task({ 'Statut': 'Fait' }), 'Alex', NOW), { 'Statut': 'À faire', 'Terminé le': '' });
+});
+
+test('un rendez-vous est toujours assigné', () => {
+  assert.equal(validate(task({ 'Type': 'Rendez-vous', 'Assigné à': 'Non assigné' }), 'Alex')['Assigné à'], 'Alex');
+  assert.equal(validate(task({ 'Assigné à': '' }), 'Alex')['Assigné à'], 'Non assigné');
+});
+
+test('récurrence et rappel vides quand désactivés, Terminé le suit le statut', () => {
+  const t = validate(task({ 'Récurrente ?': 'Non', 'Fréquence': 'Mensuelle', 'Rappel ?': 'Non', 'Fréquence du rappel': '1 jour avant' }), 'Alex', NOW);
+  assert.equal(t['Fréquence'], '');
+  assert.equal(t['Fréquence du rappel'], '');
+  assert.equal(validate(task({ 'Statut': 'Fait' }), 'Alex', NOW)['Terminé le'], '2026-12-12 15:00');
+});
+
+test('défauts du formulaire, derniers choix mémorisés', () => {
+  const d = defaults('Alex', {});
+  assert.equal(d['Assigné à'], 'Alex');
+  assert.equal(d['Priorité'], 'Moyenne');
+  assert.equal(d['Type'], 'Tâche');
+  assert.equal(d['Rappel ?'], 'Non');
+  assert.equal(defaults('Alex', { 'Priorité': 'Haute', 'Tâche': 'non' })['Priorité'], 'Haute');
+  assert.equal(defaults('Alex', { 'Tâche': 'non' })['Tâche'], '');
+});
