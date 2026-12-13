@@ -8,7 +8,7 @@ async function alarm(minutes) {
   if (exact !== 'granted') ({ exact_alarm: exact } = await LocalNotifications.changeExactNotificationSetting());
   const at = new Date(Date.now() + minutes * 60000);
   await LocalNotifications.schedule({
-    notifications: [{ id: minutes, title: 'Essai Tâches', body: `Prévue à ${at.toLocaleTimeString('fr-CA')}`, schedule: { at: at.toISOString(), allowWhileIdle: true } }],
+    notifications: [{ id: minutes, channelId: 'rappels', title: 'Essai Tâches', body: `Prévue à ${at.toLocaleTimeString('fr-CA')}`, schedule: { at: at.toISOString(), allowWhileIdle: true } }],
   });
   log(`Alarme armée pour ${at.toLocaleTimeString('fr-CA')} (exacte : ${exact}).`);
 }
