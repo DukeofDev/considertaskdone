@@ -38,3 +38,10 @@ test('les erreurs gardent leur code pour le message à l\'écran', async () => {
   const { api } = fake(403, { error: { message: 'nope' } });
   await assert.rejects(api.get('ID1', 'x'), (e) => e.status === 403 && /nope/.test(e.message));
 });
+
+test('onglet manquant : ajouté par une requête addSheet', async () => {
+  const { calls, api } = fake(200, {});
+  await api.addTab('ID1', 'Schéma');
+  assert.match(calls[0].url, /spreadsheets\/ID1:batchUpdate$/);
+  assert.deepEqual(JSON.parse(calls[0].body).requests, [{ addSheet: { properties: { title: 'Schéma' } } }]);
+});

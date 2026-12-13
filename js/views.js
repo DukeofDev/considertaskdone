@@ -24,7 +24,11 @@ export function home(tasks, me, now = new Date()) {
   const late = (t) => t['Échéance'] && t['Échéance'] < stamp;
   const overdue = open.filter((t) => late(t) && (involves(t, me) || isUnassigned(t)));
   const rest = open.filter((t) => !overdue.includes(t));
+  const today = stamp.slice(0, 10);
+  const done = tasks.filter((t) => t['Statut'] === 'Fait' && t['Terminé le']?.startsWith(today) && (involves(t, me) || isUnassigned(t)))
+    .sort((a, b) => b['Terminé le'].localeCompare(a['Terminé le']));
   return {
+    done,
     overdue,
     tasks: rest.filter((t) => t['Type'] !== 'Rendez-vous' && t['Assigné à'] === me),
     appointments: rest.filter((t) => t['Type'] === 'Rendez-vous' && involves(t, me)),

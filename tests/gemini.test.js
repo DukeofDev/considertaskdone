@@ -53,3 +53,50 @@ test('clé refusée ou réseau coupé : repli local avec un avertissement clair'
   assert.equal(off.fields['Tâche'], 'lait');
   assert.ok(off.warning);
 });
+
+const PHRASE = 'RDV dentiste pour Zoé demain 10h, priorité haute, rappelle-moi la veille';
+async function sent(members = ['Non assigné', 'Sam', 'Zoé']) {
+  let body;
+  const fetch = async (url, init) => { body = JSON.parse(init.body); return reply({ 'Tâche': 'ok' }); };
+  await interpret(PHRASE, { key: 'CLE', choices: { ...BASE_CHOICES, 'Assigné à': members }, now: NOW, fetch });
+  return { prompt: body.contents[0].parts[0].text, schema: body.generationConfig.responseSchema };
+}
+
+test('le contexte envoyé : date, fuseau, membres, règles et exemples', async () => {
+  const { prompt } = await sent();
+  assert.match(prompt, /samedi, 2026-12-12 15:00/);
+  assert.ok(prompt.includes(Intl.DateTimeFormat().resolvedOptions().timeZone));
+  assert.match(prompt, /Membres : Sam, Zoé/);
+  assert.match(prompt, /« RDV ».*Rendez-vous/);
+  assert.match(prompt, /la veille.*1 jour avant/);
+  assert.match(prompt, /Santé/);
+  assert.match(prompt, /Exemple/);
+  assert.match(prompt, /2026-12-13 10:00/);
+});
+
+test('aucun nom codé en dur : sans membres, aucun nom dans le contexte', async () => {
+  const { prompt } = await sent(['Non assigné']);
+  const context = prompt.slice(0, prompt.lastIndexOf('Phrase :'));
+  assert.doesNotMatch(context, /Eric|Marie-Ève|Lucas|Isaac|Gaaël|Sam|Zoé/);
+  assert.match(context, /Membres : aucun/);
+});
+
+test('les listes fermées sont imposées à Gemini, et les autres champs peuvent être nuls', async () => {
+  const { schema } = await sent();
+  assert.deepEqual(schema.properties['Assigné à'].enum, ['Non assigné', 'Sam', 'Zoé']);
+  assert.deepEqual(schema.properties['Priorité'].enum, ['Basse', 'Moyenne', 'Haute']);
+  assert.deepEqual(schema.properties['Type'].enum, ['Tâche', 'Rendez-vous']);
+  assert.equal(schema.properties['Lieu'].nullable, true);
+});
+
+test('réponse complète : les 7 champs du test d\'acceptation arrivent au formulaire', async () => {
+  const fetch = async () => reply({
+    'Tâche': 'Rendez-vous dentiste pour Zoé', 'Échéance': '2026-12-13 10:00', 'Priorité': 'Haute', 'Type': 'Rendez-vous',
+    'Catégorie': 'Santé', 'Fréquence du rappel': '1 jour avant', 'Participants': 'zoe', 'Lieu': null,
+  });
+  const { fields } = await interpret(PHRASE, { key: 'CLE', choices, now: NOW, fetch });
+  assert.deepEqual(fields, {
+    'Tâche': 'Rendez-vous dentiste pour Zoé', 'Échéance': '2026-12-13 10:00', 'Priorité': 'Haute', 'Type': 'Rendez-vous',
+    'Catégorie': 'Santé', 'Rappel ?': 'Oui', 'Fréquence du rappel': '1 jour avant', 'Participants': 'Zoé',
+  });
+});

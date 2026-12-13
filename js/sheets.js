@@ -43,6 +43,10 @@ export function sheetsApi(token, fetchFn = (...a) => fetch(...a)) {
         ],
       });
     },
+    async addTab(id, title) {
+      await call(`${SHEETS}/${id}:batchUpdate`, 'POST', { requests: [{ addSheet: { properties: { title } } }] });
+      tabIds.clear();
+    },
     async create(title, tabs) {
       const json = await call(SHEETS, 'POST', {
         properties: { title, locale: 'fr_CA' },

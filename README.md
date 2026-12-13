@@ -106,7 +106,7 @@ L'outil demande parfois « qui es-tu ? » dans la feuille. Choisis ton nom, ou �
 
 ### 3. Ajouter ta clé Gemini (gratuite)
 
-La clé sert à comprendre tes dictées : qui, quand, où, priorité…
+La clé sert à comprendre tes dictées : qui, quand, où, priorité… À chaque analyse, la phrase, la date et les noms des membres du tableau sont envoyés à Gemini.
 
 1. Ouvre https://aistudio.google.com/apikey et connecte-toi.
 2. Touche **Create API key** (Créer une clé), puis copie la clé.
@@ -145,6 +145,16 @@ Tu peux aussi écrire la phrase et toucher **Analyser le message**.
 Après un geste, tu as 5 secondes pour toucher **Annuler**. Une tâche « supprimée » reste dans la feuille avec le statut « Annulé ».
 
 Le bouton 🎨 change les couleurs.
+
+Une tâche cochée aujourd'hui reste visible sur l'accueil, sous **Faites aujourd'hui** ; décoche-la pour la remettre à faire.
+
+## Les membres
+
+⚙️ → **👥 Membres** (ou le lien sous **Assigné à**) : ajoute, renomme ou supprime les personnes à qui assigner des tâches.
+
+- La liste est gardée dans la feuille (onglet `Schéma`, ligne « Assigné à ») : tous ceux qui la partagent voient la même.
+- Un nouveau tableau ne contient que toi.
+- Renommer quelqu'un renomme aussi ses tâches. Le supprimer ne les efface pas.
 
 ## Les tâches qui reviennent
 

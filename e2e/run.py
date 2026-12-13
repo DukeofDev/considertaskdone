@@ -58,6 +58,7 @@ def demo(browser, errors):
     expect(card(page, 'mine', 'bibliothèque')).to_have_count(1)
     card(page, 'mine', 'bacs').locator('.check').click()
     expect(card(page, 'mine', 'bacs')).to_have_count(0)
+    expect(card(page, 'done', 'bacs')).to_have_count(1)        # cochée : reste visible
 
     page.locator('#add').click()                               # dictée : confirmation obligatoire
     page.evaluate("window.__said = 'appeler le garage demain à 10h'")
@@ -102,6 +103,28 @@ def demo(browser, errors):
     page.get_by_role('button', name='Framboise').click()
     expect(page.locator('#themes')).to_be_visible()
     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#be185d'
+
+    page.locator('#add').click()                               # membres : ajout, renommage, suppression
+    page.locator('input[name="Tâche"]').fill('brouillon gardé')
+    page.get_by_role('button', name='👥 Membres').click()
+    page.locator('#newperson').fill('Robin')
+    page.get_by_role('button', name='Ajouter un membre').click()
+    expect(page.locator('.people tr[data-name="Robin"]')).to_be_visible()
+    expect(page.locator('select[name="Assigné à"] option[value="Robin"]')).to_have_count(1)
+    page.locator('#newperson').fill('robin')
+    page.get_by_role('button', name='Ajouter un membre').click()
+    expect(page.locator('#people .error')).to_contain_text('déjà')
+    page.get_by_role('button', name='Renommer Sam').click()
+    page.get_by_label('Nouveau nom de Sam').fill('Samuel')
+    page.get_by_role('button', name='OK').click()
+    expect(page.locator('.people tr[data-name="Samuel"]')).to_be_visible()
+    shot(page, 'membres')
+    page.get_by_role('button', name='Supprimer Robin').click()
+    page.locator('.people').get_by_role('button', name='Supprimer', exact=True).click()
+    expect(page.locator('select[name="Assigné à"] option[value="Robin"]')).to_have_count(0)
+    page.get_by_role('button', name='Terminé').click()
+    expect(page.locator('input[name="Tâche"]')).to_have_value('brouillon gardé')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
 
     plantes = card(page, 'mine', 'Arroser les plantes')        # récurrente : la suivante apparaît
     plantes.locator('.check').click()
@@ -267,7 +290,7 @@ def google(browser, errors):
     assert 'Sam' in fake.sheets['feuille1']['tabs']['Schéma'][4][5], fake.sheets['feuille1']['tabs']['Schéma'][4]
     sam.locator('[data-tab="all"]').click()
     sam.locator('.card', has_text='Acheter du lait').locator('.check').click()
-    sam.wait_for_timeout(500)
+    sam.wait_for_timeout(2000)
     assert tasks[1][5] == 'Fait' and tasks[1][22].startswith('sam@exemple.test'), tasks[1]
 
     sam.evaluate("(() => { const s = JSON.parse(localStorage.getItem('tp.session')); s.expires = 1; localStorage.setItem('tp.session', JSON.stringify(s)); })()")

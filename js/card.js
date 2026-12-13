@@ -19,7 +19,12 @@ export function card(task, { me, late, readOnly, onAction, onDetail }) {
     type: 'checkbox', className: 'check', checked: done,
     disabled: readOnly || task.pending || task['Statut'] === 'Annulé',
     'aria-label': `Fait : ${task['Tâche']}`,
-    onchange: () => onAction(done ? 'reopen' : 'done', task),
+    onchange: () => {
+      if (done) return onAction('reopen', task);
+      check.disabled = true;
+      el.classList.add('completing');
+      setTimeout(() => onAction('done', task), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 450);
+    },
   });
   const front = h('div', { className: 'front', tabIndex: 0, onkeydown: (e) => e.key === 'Enter' && e.target === front && onDetail(task) },
     check,

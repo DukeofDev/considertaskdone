@@ -67,3 +67,10 @@ test('recherche sans accents dans tous les champs', () => {
   assert.equal(V.search(list, 'sante').length, 1);
   assert.equal(V.search(list, '').length, 0);
 });
+
+test('accueil : les tâches cochées aujourd\'hui restent visibles', () => {
+  const now = new Date(2026, 11, 13, 12, 0);
+  const t = (id, done, who = 'Alex', status = 'Fait') => ({ 'ID': id, 'Statut': status, 'Terminé le': done, 'Assigné à': who, 'Type': 'Tâche', 'Participants': '', 'Échéance': '' });
+  const view = V.home([t('a', '2026-12-13 08:00'), t('b', '2026-12-13 11:00'), t('c', '2026-12-12 23:00'), t('d', '2026-12-13 09:00', 'Sam'), t('e', '', 'Alex', 'À faire')], 'Alex', now);
+  assert.deepEqual(view.done.map((x) => x['ID']), ['b', 'a']);
+});

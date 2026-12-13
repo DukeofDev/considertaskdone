@@ -2,6 +2,7 @@ import config from './config.js';
 import { h, select, option, store } from './dom.js';
 import { card, when } from './card.js';
 import { taskForm } from './form.js';
+import { peoplePanel } from './people.js';
 import { createStore } from './store.js';
 import { sheetsApi } from './sheets.js';
 import { demoApi, DEMO_ME } from './demo.js';
@@ -17,7 +18,7 @@ import { celebrate, softly } from './effects.js';
 const demo = new URLSearchParams(location.search).has('demo');
 const configured = Boolean(config.clientId && config.apiKey && config.appId);
 const $ = (id) => document.getElementById(id);
-const main = $('main'), dialog = $('dialog'), toastBox = $('toast');
+const main = $('main'), dialog = $('dialog'), peopleBox = $('people'), toastBox = $('toast');
 
 let session = demo ? null : store.get('session');
 let api, board, repo, me;
@@ -113,6 +114,7 @@ const withMe = (all) => (all['Assigné à'].includes(me) ? all : { ...all, 'Assi
 function needsSignIn() {
   if (demo || (session && session.expires > Date.now() + 120e3)) return false;
   closeDialog();
+  peopleBox.close();
   showWelcome('Ta connexion Google a expiré. Reconnecte-toi.');
   return true;
 }
@@ -165,12 +167,54 @@ function analyze(text) {
   return interpret(text, { key: store.get(userKey('key'), ''), choices });
 }
 
+const members = () => choices['Assigné à'].filter((n) => n !== UNASSIGNED);
+
+// Deuxième fenêtre, par-dessus le formulaire : rien de ce qui est tapé n'est perdu.
+function openMembers(form) {
+  if (needsSignIn()) return;
+  const draw = () => peopleBox.replaceChildren(peoplePanel({ names: members(), me, readOnly, save, onClose: () => peopleBox.close() }));
+  async function save(change) {
+    const before = members();
+    let names;
+    writes++;
+    revision++;
+    try {
+      names = await repo.saveMember(change);
+    } catch (error) {
+      throw new Error(error.status ? friendly(error) : error.message);
+    } finally {
+      writes--;
+    }
+    choices = { ...choices, 'Assigné à': [UNASSIGNED, ...names] };
+    const renamed = {};
+    if (change.from != null && change.to != null) {
+      const to = names[before.indexOf(change.from)];
+      renamed[change.from] = to;
+      for (const t of tasks) {
+        if (t['Assigné à'] === change.from) t['Assigné à'] = to;
+        t['Participants'] = t['Participants'].split(',').map((p) => renamed[p.trim()] ?? p.trim()).filter(Boolean).join(', ');
+      }
+      if (change.from === me) {
+        me = to;
+        if (!demo) store.set(userKey(`me.${board.id}`), me);
+      }
+    }
+    draw();
+    render();
+    form?.setPeople(choices['Assigné à'], renamed);
+  }
+  draw();
+  peopleBox.showModal();
+}
+
 function openForm(existing) {
   if (needsSignIn()) return;
   const lastKey = userKey(`last.${board.id}`);
-  const task = existing ?? defaults(me, store.get(lastKey, {}));
-  openDialog(taskForm({
-    task, choices, analyze, editing: Boolean(existing), onClose: closeDialog,
+  const last = { ...store.get(lastKey, {}) };
+  if (!choices['Assigné à'].includes(last['Assigné à'])) delete last['Assigné à']; // membre supprimé ou renommé
+  const task = existing ?? defaults(me, last);
+  const form = taskForm({
+    task, choices, analyze, editing: Boolean(existing), onClose: closeDialog, onMembers: () => openMembers(form),
     onSubmit: (values, initial) => {
       closeDialog();
       if (existing) {
@@ -194,7 +238,8 @@ function openForm(existing) {
         });
       }
     },
-  }));
+  });
+  openDialog(form);
 }
 
 function openDetail(task) {
@@ -250,11 +295,13 @@ function renderHome() {
     section('mine', 'Mes tâches', view.tasks, { empty: 'Rien pour toi. Profites-en.' }),
     section('appointments', 'Rendez-vous', view.appointments),
     section('unassigned', 'Non assigné', view.unassigned),
+    // Une tâche cochée reste à l'écran (sauf si le jour affiché la montre déjà).
+    section('done', 'Faites aujourd\'hui', view.done.filter((t) => !t['Échéance'].startsWith(ui.day))),
   ];
 }
 
 function renderAll() {
-  const people = choices['Assigné à'];
+  const people = [...new Set([...choices['Assigné à'], ...tasks.map((t) => t['Assigné à']).filter(Boolean)])]; // anciens membres compris
   const list = views.sort(views.filter(tasks, ui), ui.sort);
   const change = (key, value) => { ui[key] = value; ui.pages = {}; render(); };
   const sorts = { due: 'Échéance', priority: 'Priorité', person: 'Personne', category: 'Catégorie' };
@@ -371,10 +418,16 @@ async function openBoard(id) {
   const candidate = createStore(api, id, { email });
   const data = await candidate.load(); // vérifie les colonnes avant de retenir la feuille
   const names = data.choices['Assigné à'].filter((n) => n !== UNASSIGNED);
-  me = demo ? DEMO_ME : store.get(userKey(`me.${id}`)) ?? matchName(session.name, names);
-  if (!me) me = await askIdentity(names);
-  if (!demo) { store.set(userKey(`me.${id}`), me); remember({ id, title: info.title }); }
-  if (info.canEdit && !demo) await candidate.addPerson(me);
+  const saved = demo ? DEMO_ME : store.get(userKey(`me.${id}`));
+  // Un nom retiré de la liste ailleurs n'est pas rajouté en silence : on redemande.
+  const known = saved && (!names.length || names.includes(saved) || !info.canEdit) ? saved : null;
+  me = known ?? matchName(session?.name, names);
+  if (!me) me = (await askIdentity(names)).replaceAll(',', ' ');
+  if (!demo) {
+    store.set(userKey(`me.${id}`), me);
+    remember({ id, title: info.title });
+    if (info.canEdit && me !== saved) await candidate.addPerson(me); // à la première visite seulement
+  }
 
   board = { id, title: info.title };
   repo = candidate;
@@ -395,6 +448,7 @@ function openSettings() {
     h('label', {}, h('span', {}, 'Clé Gemini (gratuite)'), key),
     h('p', { className: 'hint' }, 'Gardée dans ce navigateur seulement. ',
       h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, 'Obtenir une clé')),
+    h('button', { type: 'button', className: 'ghost', onclick: () => openMembers() }, '👥 Membres'),
     !demo && h('div', { className: 'stack' },
       h('p', {}, `${session.email} — tu es « ${me} »`),
       h('a', { className: 'ghost button', href: `https://docs.google.com/spreadsheets/d/${board.id}/edit`, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir la feuille Google (pour la partager)'),

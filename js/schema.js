@@ -47,7 +47,7 @@ export function parseChoices(rows) {
   return out;
 }
 
-const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+export const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
 export function matchName(name, names) {
   if (!name) return null;

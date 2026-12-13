@@ -42,6 +42,9 @@ export function memoryApi(data) {
       await tick();
       rowsOf(id, tab).splice(rowNumber - 1, 0, [...row]);
     },
+    async addTab(id, title) {
+      data[id][title] = [];
+    },
     async create(title, tabs) {
       const id = `demo-${Object.keys(data).length + 1}`;
       data[id] = structuredClone(tabs);

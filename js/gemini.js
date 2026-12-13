@@ -1,6 +1,6 @@
 // Compréhension d'une dictée : Gemini avec la clé personnelle du visiteur, sinon repli local.
 import { COLUMNS, UNASSIGNED, matchName } from './schema.js';
-import { parseDue, formatDateTime } from './dates.js';
+import { parseDue, formatDate, formatDateTime, addDays } from './dates.js';
 
 export const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
@@ -35,6 +35,10 @@ export function sanitize(raw, choices) {
       if (/^\d{1,4}$/.test(value)) out[field] = value;
     } else if (field === 'Lien') {
       if (/^https?:\/\/\S+$/i.test(value)) out[field] = value;
+    } else if (field === 'Participants') {
+      // Un membre est ramené à son écriture exacte ; les autres noms sont gardés tels quels.
+      out[field] = value.split(',').map((v) => v.trim()).filter(Boolean)
+        .map((v) => matchName(v, choices['Assigné à']) ?? v).join(', ').slice(0, 200);
     } else out[field] = value.slice(0, field === 'Description' ? 2000 : 200);
   }
   if (out['Fréquence']) out['Récurrente ?'] = 'Oui';
@@ -42,24 +46,60 @@ export function sanitize(raw, choices) {
   return out;
 }
 
+// Exemples construits avec les listes et les membres de la feuille : aucun nom écrit dans le code.
+function examples(members, choices, now) {
+  const tomorrow = addDays(formatDate(now), 1);
+  const has = (field, value) => (choices[field].includes(value) ? value : null);
+  const who = members[0];
+  const list = [
+    [`RDV dentiste${who ? ` pour ${who}` : ''} demain 10h, priorité haute, rappelle-moi la veille`, {
+      'Tâche': `Rendez-vous dentiste${who ? ` pour ${who}` : ''}`, 'Échéance': `${tomorrow} 10:00`, 'Priorité': has('Priorité', 'Haute'),
+      'Type': has('Type', 'Rendez-vous'), 'Catégorie': has('Catégorie', 'Santé'), 'Rappel ?': 'Oui',
+      'Fréquence du rappel': has('Fréquence du rappel', '1 jour avant'), 'Participants': who ?? null,
+    }],
+    [`${who ? `${who} doit sortir` : 'sortir'} les bacs demain à 19h, chaque semaine`, {
+      'Tâche': 'Sortir les bacs', 'Échéance': `${tomorrow} 19:00`, 'Assigné à': who ?? null,
+      'Récurrente ?': 'Oui', 'Fréquence': has('Fréquence', 'Hebdomadaire'), 'Catégorie': has('Catégorie', 'Maison'),
+    }],
+  ];
+  return list.map(([phrase, out]) => `Exemple : ${JSON.stringify(phrase)}\n${JSON.stringify(out)}`).join('\n');
+}
+
 function prompt(text, choices, now) {
+  const members = choices['Assigné à'].filter((n) => n !== UNASSIGNED);
   const weekday = now.toLocaleDateString('fr-CA', { weekday: 'long' });
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const lists = [...LIST_FIELDS, 'Fréquence du rappel'].map((f) => `- ${f} : ${choices[f].join(' | ')}`).join('\n');
   return `Tu remplis le formulaire d'une tâche à partir d'une phrase dictée en français du Québec.
-Nous sommes ${weekday}, ${formatDateTime(now)}.
-Réponds avec un objet JSON. N'inclus que les champs que la phrase mentionne ; n'invente rien.
-« Tâche » est un titre court avec un verbe, sans la date ni l'assignation.
-« Échéance » au format AAAA-MM-JJ HH:MM (09:00 si aucune heure). « Fin de récurrence » au format AAAA-MM-JJ.
+Nous sommes ${weekday}, ${formatDateTime(now)} (fuseau ${zone}).
+Membres : ${members.join(', ') || 'aucun'}
+
+Réponds avec un objet JSON strict. Remplis CHAQUE champ que la phrase permet de déduire ; mets null aux autres. N'invente rien.
+Règles :
+- « Tâche » : titre court et propre, sans la date, la priorité ni le rappel.
+- « Échéance » : AAAA-MM-JJ HH:MM (09:00 si aucune heure). Résous « demain », « lundi prochain » à partir de la date ci-dessus.
+- « RDV » ou « rendez-vous » : Type = Rendez-vous ; sinon Type = null.
+- « Priorité » : seulement si une urgence ou une importance est dite (« priorité haute », « urgent » = Haute ; « pas pressé » = Basse).
+- « Catégorie » : déduite du sujet (dentiste, médecin = Santé ; épicerie = Courses ; facture = Finances).
+- Rappel : « rappelle-moi la veille » = Rappel ? Oui et Fréquence du rappel « 1 jour avant ».
+- Une personne qui doit faire la chose va dans « Assigné à ». Une personne concernée (« pour … », « avec … ») va dans « Participants ».
+  Pour ces deux champs, écris les membres exactement comme dans la liste.
+- « Fin de récurrence » : AAAA-MM-JJ.
 Valeurs permises :
 ${lists}
+
+${examples(members, choices, now)}
+
 Phrase : ${JSON.stringify(text)}`;
 }
 
-const schema = {
-  type: 'OBJECT',
-  properties: Object.fromEntries(FILLABLE.map((f) => [f, { type: 'STRING' }])),
-  required: ['Tâche'],
-};
+// Les listes fermées sont imposées par le schéma ; les autres champs peuvent rester nuls.
+function schema(choices) {
+  const property = (f) => (LIST_FIELDS.includes(f)
+    ? { type: 'STRING', format: 'enum', enum: choices[f], nullable: true }
+    : { type: 'STRING', nullable: f !== 'Tâche' });
+  return { type: 'OBJECT', properties: Object.fromEntries(FILLABLE.map((f) => [f, property(f)])), required: ['Tâche'] };
+}
 
 export async function interpret(text, { key, choices, now = new Date(), fetch: fetchFn = (...a) => fetch(...a), models = MODELS }) {
   const local = parseDue(text, now);
@@ -69,7 +109,7 @@ export async function interpret(text, { key, choices, now = new Date(), fetch: f
 
   const body = JSON.stringify({
     contents: [{ parts: [{ text: prompt(text, choices, now) }] }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: schema },
+    generationConfig: { responseMimeType: 'application/json', responseSchema: schema(choices) },
   });
   let status = 0;
   for (const model of models) {

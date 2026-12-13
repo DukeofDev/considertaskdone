@@ -5,7 +5,7 @@ import { UNASSIGNED } from './schema.js';
 const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
 const split = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
-export function taskForm({ task, choices, editing, analyze, onSubmit, onClose }) {
+export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit, onClose }) {
   const input = (name, props = {}) => h('input', { name, value: task[name] ?? '', ...props });
   const pick = (name, optional = false) => select(name, optional ? ['', ...choices[name]] : choices[name], task[name]);
   const field = (label, control) => h('label', {}, h('span', {}, label), control);
@@ -16,6 +16,18 @@ export function taskForm({ task, choices, editing, analyze, onSubmit, onClose })
   const reminders = h('div', { className: 'checks' });
   const understood = h('div', { className: 'chips', 'aria-live': 'polite' });
   const status = h('p', { className: 'hint', 'aria-live': 'polite' });
+  const participants = h('div', { className: 'checks' });
+  const others = h('input', { name: 'Participants', placeholder: 'Séparés par des virgules' });
+  const members = () => choices['Assigné à'].filter((n) => n !== UNASSIGNED);
+
+  // Les membres sont des cases ; les autres noms restent en texte libre.
+  function setParticipants(value) {
+    const chosen = split(value);
+    participants.replaceChildren(...members().map((v) => h('label', { className: 'inline' },
+      h('input', { type: 'checkbox', name: 'participant', value: v, checked: chosen.includes(v) }), v)));
+    others.value = chosen.filter((v) => !members().includes(v)).join(', ');
+  }
+  const chosenParticipants = () => [...participants.querySelectorAll('input:checked')].map((el) => el.value).concat(split(others.value));
 
   function setReminders(value) {
     const chosen = split(value);
@@ -37,6 +49,7 @@ export function taskForm({ task, choices, editing, analyze, onSubmit, onClose })
     for (const [name, value] of Object.entries(fields)) {
       if (name === 'Échéance') setDue(value);
       else if (name === 'Fréquence du rappel') setReminders(value);
+      else if (name === 'Participants') setParticipants(value);
       else if (form.elements[name]) {
         const el = form.elements[name];
         if (el.tagName === 'SELECT' && ![...el.options].some((o) => o.value === value)) el.append(option(value));
@@ -65,9 +78,10 @@ export function taskForm({ task, choices, editing, analyze, onSubmit, onClose })
   const read = () => {
     const data = new FormData(form);
     const out = {};
-    for (const [name, value] of data) if (!['date', 'time', 'reminder'].includes(name)) out[name] = String(value).trim();
+    for (const [name, value] of data) if (!['date', 'time', 'reminder', 'participant', 'Participants'].includes(name)) out[name] = String(value).trim();
     out['Échéance'] = date.value ? `${date.value} ${time.value || '09:00'}` : '';
     out['Fréquence du rappel'] = data.getAll('reminder').join(', ');
+    out['Participants'] = chosenParticipants().join(', ');
     return out;
   };
 
@@ -80,7 +94,9 @@ export function taskForm({ task, choices, editing, analyze, onSubmit, onClose })
     understood, status,
     h('div', { className: 'grid' },
       field('Date', date), field('Heure', time),
-      field('Assigné à', pick('Assigné à')), field('Priorité', pick('Priorité', true)),
+      h('div', {}, field('Assigné à', pick('Assigné à')),
+        h('button', { type: 'button', className: 'link small', onclick: onMembers }, '👥 Membres')),
+      field('Priorité', pick('Priorité', true)),
       field('Type', pick('Type')), field('Catégorie', pick('Catégorie', true)),
       editing && field('Statut', pick('Statut'))),
     h('details', { open: editing },
@@ -92,7 +108,7 @@ export function taskForm({ task, choices, editing, analyze, onSubmit, onClose })
         field('Récurrente ?', pick('Récurrente ?')), field('Fréquence', pick('Fréquence', true)),
         field('Fin de récurrence', input('Fin de récurrence', { type: 'date' })), field('Rappel ?', pick('Rappel ?'))),
       h('fieldset', {}, h('legend', {}, 'Fréquence du rappel'), reminders),
-      field('Participants', input('Participants', { placeholder: 'Séparés par des virgules' })),
+      h('fieldset', {}, h('legend', {}, 'Participants'), participants, field('Autres participants', others)),
       field('Description', h('textarea', { name: 'Description', rows: 3, value: task['Description'] ?? '' })),
       field('Lien', input('Lien', { type: 'url', placeholder: 'https://…' }))),
     h('div', { className: 'actions' },
@@ -101,12 +117,21 @@ export function taskForm({ task, choices, editing, analyze, onSubmit, onClose })
 
   setDue(task['Échéance'] ?? '');
   setReminders(task['Fréquence du rappel'] ?? '');
-  form.elements['Type'].addEventListener('change', () => {
-    const current = form.elements['Assigné à'];
+  setParticipants(task['Participants'] ?? '');
+  function fillAssignees(value) {
     const allowed = assignees();
-    const keep = allowed.includes(current.value) ? current.value : allowed[0];
-    current.replaceChildren(...allowed.map((v) => option(v, v, v === keep)));
-  });
+    const keep = allowed.includes(value) ? value : allowed[0];
+    form.elements['Assigné à'].replaceChildren(...allowed.map((v) => option(v, v, v === keep)));
+  }
+  form.elements['Type'].addEventListener('change', () => fillAssignees(form.elements['Assigné à'].value));
+  // La liste des membres a changé pendant que le formulaire est ouvert.
+  form.setPeople = (next, renamed = {}) => {
+    const assigned = form.elements['Assigné à'].value;
+    const chosen = chosenParticipants().map((v) => renamed[v] ?? v);
+    choices = { ...choices, 'Assigné à': next };
+    fillAssignees(renamed[assigned] ?? assigned);
+    setParticipants(chosen.join(', '));
+  };
   const initial = read();
   return form;
 }

@@ -1,5 +1,6 @@
 // Lecture et écriture d'un tableau. Les lignes se retrouvent par ID ; rien n'est jamais effacé.
-import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices } from './schema.js';
+import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices, UNASSIGNED } from './schema.js';
+import { changeMembers } from './members.js';
 import { formatDateTime, hasPassed, upcomingOccurrence, isLaterOccurrence } from './dates.js';
 
 const col = (i) => String.fromCharCode(65 + i);
@@ -100,7 +101,56 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     return next;
   }
 
+  const PEOPLE = 'Assigné à';
+  const schemaAt = (range) => `'${SCHEMA_TAB}'!${range}`;
+
+  async function readSchema() {
+    try {
+      return await api.get(sheetId, schemaAt('A1:F200'));
+    } catch (error) {
+      if (error.status === 400) return null; // pas d'onglet Schéma
+      throw error;
+    }
+  }
+
+  async function writePeople(rows, names) {
+    const list = [UNASSIGNED, ...names].join(', ');
+    const index = (rows ?? []).findIndex((r) => r[0] === TASKS_TAB && r[1] === PEOPLE);
+    if (index >= 0) return api.update(sheetId, [{ range: schemaAt(`F${index + 1}`), values: [[list]] }]);
+    const line = [TASKS_TAB, PEOPLE, '', '', '', list];
+    if (rows?.length) return api.update(sheetId, [{ range: schemaAt(`A${rows.length + 1}`), values: [line] }]);
+    if (!rows) await api.addTab(sheetId, SCHEMA_TAB);
+    return api.update(sheetId, [{ range: schemaAt('A1'), values: [['Table', 'Champ', 'Obligatoire ?', 'Unique ?', 'Type / Format', 'Choix possibles'], line] }]);
+  }
+
+  // Un membre renommé garde ses tâches : « Assigné à » (colonne D) et « Participants » (colonne T).
+  async function renameInTasks(from, to, state) {
+    const data = [];
+    (await readRows()).forEach((r, i) => {
+      const row = i + 2;
+      const before = data.length;
+      if (r[3] === from) data.push({ range: at(`D${row}`), values: [[to]] });
+      const people = String(r[19] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+      if (people.includes(from)) data.push({ range: at(`T${row}`), values: [[people.map((p) => (p === from ? to : p)).join(', ')]] });
+      if (data.length > before && state.signs) data.push({ range: at(`W${row}`), values: [[`${email} · ${formatDateTime(now())}`]] });
+    });
+    if (data.length) await api.update(sheetId, data);
+  }
+
   return {
+    // { to } ajoute, { from, to } renomme, { from } supprime. Relit la feuille : les autres ont pu changer la liste.
+    saveMember: (change) => serial(async () => {
+      const rows = await readSchema();
+      const names = parseChoices(rows ?? [])[PEOPLE].filter((n) => n !== UNASSIGNED);
+      const next = changeMembers(names, change);
+      const renamed = change.from != null && change.to != null ? next[names.indexOf(change.from)] : null;
+      const state = renamed && renamed !== change.from ? await prepare() : null;
+      // Les tâches d'abord : si ça coupe en route, l'ancien nom est encore dans la liste et on peut recommencer.
+      if (state) await renameInTasks(change.from, renamed, state);
+      await writePeople(rows, next);
+      return next;
+    }),
+
     async load() {
       const rows = await api.get(sheetId, at('A1:X'));
       const { marks } = checkHeader(rows[0]);
