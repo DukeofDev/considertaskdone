@@ -13,7 +13,7 @@ async function alarm(minutes) {
   const at = new Date(Date.now() + minutes * 60000);
   // Identifiant neuf à chaque fois : le module ne resonne pas pour une notification encore affichée.
   await LocalNotifications.schedule({
-    notifications: [{ id: Date.now() % 1000000000, channelId: 'rappels', title: 'Essai Tâches', body: `Prévue à ${at.toLocaleTimeString('fr-CA')}`, schedule: { at: at.toISOString(), allowWhileIdle: true } }],
+    notifications: [{ id: Date.now() % 1000000000, channelId: 'alarme', title: 'Essai Tâches', body: `Prévue à ${at.toLocaleTimeString('fr-CA')}`, schedule: { at: at.toISOString(), allowWhileIdle: true } }],
   });
   log(`Alarme armée pour ${at.toLocaleTimeString('fr-CA')} (exacte : ${exact}).`);
   await diagnostic();
