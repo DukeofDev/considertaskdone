@@ -1,9 +1,9 @@
 // Miroir Google Agenda : sens unique feuille → agenda. La feuille gagne toujours.
-// Chaque personne reflète SES tâches ouvertes et datées dans son agenda « Tâches ».
+// Chaque personne reflète SES tâches ouvertes et datées dans son agenda « ConsiderTaskDone ».
 import { isOpen } from './actions.js';
 
-export const MARKER = '[taches-partagees-miroir]';
-const CALENDAR = { summary: 'Tâches', description: `Miroir de Tâches partagées. Ne pas renommer ce repère : ${MARKER}` };
+export const MARKER = '[considertaskdone-miroir]';
+const CALENDAR = { summary: 'ConsiderTaskDone', description: `Miroir de ConsiderTaskDone. Ne pas renommer ce repère : ${MARKER}` };
 const NOTICE = 'Géré par l\'appli — pour modifier, ouvre la tâche dans l\'appli ; les changements faits ici seront remplacés.';
 const UNITS = { sem: 10080, jou: 1440, h: 60, min: 1 };
 
