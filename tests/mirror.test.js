@@ -54,7 +54,7 @@ test('premier passage : agenda dédié créé, puis plus rien à faire au second
   const api = fakeApi();
   const first = await sync(api, [task({ 'Rappel ?': 'Oui', 'Fréquence du rappel': '1h avant' }), task({ 'ID': 'T-002' })]);
   assert.deepEqual([first.created, first.updated, first.removed], [2, 0, 0]);
-  assert.equal(api.calendars[0].summary, 'Tâches');
+  assert.equal(api.calendars[0].summary, 'ConsiderTaskDone');
   assert.ok(api.calendars[0].description.includes(MARKER));
   const second = await sync(api, [task({ 'Rappel ?': 'Oui', 'Fréquence du rappel': '1h avant' }), task({ 'ID': 'T-002' })]);
   assert.deepEqual([second.created, second.updated, second.removed], [0, 0, 0]);
@@ -100,4 +100,11 @@ test('le bilan dit combien de tâches sont copiées et combien ne sonneront pas'
   const result = await sync(fakeApi(), [task(), task({ 'ID': 'T-002', 'Rappel ?': 'Oui' })]);
   assert.equal(result.total, 2);
   assert.equal(result.silent, 1);
+});
+
+test('l\'ancien agenda « Tâches » (ancien projet Google, plus modifiable) est laissé de côté', async () => {
+  const api = fakeApi();
+  api.calendars.push({ id: 'vieux', summary: 'Tâches', description: 'Miroir [taches-partagees-miroir]' });
+  await sync(api, [task()]);
+  assert.deepEqual(api.calendars.map((c) => c.summary), ['Tâches', 'ConsiderTaskDone']);
 });

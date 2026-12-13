@@ -129,10 +129,10 @@ async function authorizeAgenda() {
 function showMirrorResult({ total, silent }) {
   const s = (n) => (n > 1 ? 's' : '');
   openDialog(h('div', {},
-    h('h2', {}, 'Agenda « Tâches » à jour'),
+    h('h2', {}, 'Agenda « ConsiderTaskDone » à jour'),
     h('p', {}, `${total} tâche${s(total)} copiée${s(total)}.`),
     silent > 0 && h('p', { className: 'banner' }, `${silent} sans rappel : ${silent > 1 ? 'elles ne sonneront pas' : 'elle ne sonnera pas'}. Pour être averti, mets « Rappel ? » à Oui dans la tâche.`),
-    h('p', { className: 'hint' }, 'Sur ton téléphone, si tu ne le vois pas : ouvre Google Agenda, puis le menu, et coche l\'agenda « Tâches » sous ton compte.'),
+    h('p', { className: 'hint' }, 'Sur ton téléphone, si tu ne le vois pas : ouvre Google Agenda, puis le menu, et coche l\'agenda « ConsiderTaskDone » sous ton compte.'),
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: closeDialog }, 'OK'))));
 }
 
@@ -141,9 +141,9 @@ function explainAgenda() {
   google_.preload().catch((e) => toast(e.message));
   openDialog(h('div', {},
     h('h2', {}, 'Rappels par l\'agenda'),
-    h('p', {}, 'L\'appli crée dans ton Google Agenda un agenda « Tâches » et y copie les tâches datées qui te sont assignées. Ton téléphone sonne alors pour les tâches où « Rappel ? » est à Oui.'),
+    h('p', {}, 'L\'appli crée dans ton Google Agenda un agenda « ConsiderTaskDone » et y copie les tâches datées qui te sont assignées. Ton téléphone sonne alors pour les tâches où « Rappel ? » est à Oui.'),
     h('p', {}, 'Pour changer une tâche, fais-le ici : ce que tu modifies dans l\'agenda est remplacé. La mise à jour se fait quand l\'appli est ouverte.'),
-    h('p', { className: 'hint' }, 'Google demandera de créer des agendas et de voir la liste des tiens (pour retrouver « Tâches »). Tes autres événements restent hors d\'accès.'),
+    h('p', { className: 'hint' }, 'Google demandera de créer des agendas et de voir la liste des tiens (pour retrouver « ConsiderTaskDone »). Tes autres événements restent hors d\'accès.'),
     h('div', { className: 'actions' },
       h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, 'Plus tard'),
       h('button', { type: 'button', className: 'primary', id: 'authorize', onclick: (e) => busy(e.currentTarget, authorizeAgenda) }, 'Autoriser'))));
@@ -541,7 +541,7 @@ function showBoards() {
     ...known.map((b) => h('button', { type: 'button', className: 'ghost', onclick: (e) => busy(e.currentTarget, () => openBoard(b.id)) }, b.title)),
     h('button', { type: 'button', className: 'primary', id: 'create', onclick: (e) => busy(e.currentTarget, async () => {
       const t = templateSheets(session.name || 'Moi');
-      const id = await api.create('Mes tâches', { [TASKS_TAB]: t.tasks, [SCHEMA_TAB]: t.schema });
+      const id = await api.create('ConsiderTaskDone', { [TASKS_TAB]: t.tasks, [SCHEMA_TAB]: t.schema });
       await openBoard(id);
     }) }, 'Créer mon tableau'),
     h('button', { type: 'button', className: 'ghost', id: 'pick', onclick: (e) => busy(e.currentTarget, async () => {
