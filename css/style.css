@@ -1,5 +1,7 @@
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, sans-serif; padding-bottom: 6rem; overscroll-behavior-y: contain; }
+/* Barres d'Android : Capacitor injecte les variables --safe-area-inset-* ; ailleurs, env() suffit. */
+:root { --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, sans-serif; padding-bottom: calc(6rem + var(--safe-bottom)); overscroll-behavior-y: contain; }
 [hidden] { display: none !important; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, .button { min-height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: .5rem .9rem; cursor: pointer; text-decoration: none; color: var(--text); text-align: center; display: inline-block; }
@@ -10,10 +12,10 @@ a.button { color: var(--text); }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .ghost.danger { color: var(--danger); }
 .link { border: 0; background: none; text-decoration: underline; }
-header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; background: var(--bg); }
+header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: .5rem; padding: calc(.5rem + var(--safe-top)) .75rem .5rem; background: var(--bg); }
 header #boardname { flex: 1; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 header button { border: 0; background: none; padding: .25rem .6rem; }
-#themes { position: fixed; top: 3.6rem; left: .75rem; z-index: 10; display: grid; gap: .4rem; padding: .6rem; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 30px #0005; }
+#themes { position: fixed; top: calc(3.6rem + var(--safe-top)); left: .75rem; z-index: 10; display: grid; gap: .4rem; padding: .6rem; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 30px #0005; }
 #themes button { display: flex; align-items: center; gap: .6rem; }
 #themes i { width: 1.6rem; height: 1.6rem; border-radius: 50%; }
 main { max-width: 40rem; margin: 0 auto; padding: 0 .75rem; }
@@ -47,11 +49,11 @@ label { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; co
 label.inline { flex-direction: row; align-items: center; gap: .4rem; min-height: 44px; color: var(--text); }
 input:not([type=checkbox]), select, textarea { width: 100%; min-height: 44px; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
 input[type=checkbox] { accent-color: var(--accent); }
-#add { position: fixed; right: 1rem; bottom: 4.8rem; z-index: 6; width: 3.6rem; height: 3.6rem; border-radius: 50%; font-size: 2rem; line-height: 1; background: var(--accent); color: var(--on-accent); border: 0; box-shadow: 0 6px 20px #0005; }
-#tabs { position: fixed; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+#add { position: fixed; right: 1rem; bottom: calc(4.8rem + var(--safe-bottom)); z-index: 6; width: 3.6rem; height: 3.6rem; border-radius: 50%; font-size: 2rem; line-height: 1; background: var(--accent); color: var(--on-accent); border: 0; box-shadow: 0 6px 20px #0005; }
+#tabs { position: fixed; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--card); border-top: 1px solid var(--line); padding-bottom: var(--safe-bottom); }
 #tabs button { border: 0; border-radius: 0; min-height: 56px; }
 #tabs button[aria-current=true] { color: var(--accent); font-weight: 700; box-shadow: inset 0 3px var(--accent); }
-dialog { width: min(34rem, 96vw); max-height: 92vh; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--text); padding: 1rem; }
+dialog { width: min(34rem, 96vw); max-height: min(92vh, calc(100vh - 2 * max(var(--safe-top), var(--safe-bottom)))); border: 1px solid var(--line); border-radius: 18px; background: var(--bg); color: var(--text); padding: 1rem; }
 dialog::backdrop { background: #0008; }
 dialog h2 { margin-top: 0; }
 dialog form, dialog > div, .stack { display: flex; flex-direction: column; gap: .7rem; }
@@ -71,7 +73,7 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem .8rem; margin: 0; }
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-#toast { position: fixed; left: .75rem; right: .75rem; bottom: 9rem; z-index: 20; max-width: 30rem; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .6rem 1rem; border-radius: 14px; background: var(--text); color: var(--bg); }
+#toast { position: fixed; left: .75rem; right: .75rem; bottom: calc(9rem + var(--safe-bottom)); z-index: 20; max-width: 30rem; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .6rem 1rem; border-radius: 14px; background: var(--text); color: var(--bg); }
 #toast button { background: transparent; color: var(--bg); border-color: var(--bg); }
 .confetti { position: fixed; top: -10px; width: 8px; height: 12px; z-index: 30; pointer-events: none; animation: fall 1.4s ease-in forwards; }
 @keyframes fall { to { transform: translateY(105vh) rotate(720deg); } }
@@ -96,7 +98,7 @@ dialog::backdrop { background: #0006; backdrop-filter: blur(3px); }
 #themes { border-radius: 24px; animation: rise .3s var(--spring); }
 #toast { border-radius: 999px; animation: rise .35s var(--spring); }
 #add { box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 45%, transparent); }
-#tabs { border-top: 0; box-shadow: 0 -4px 20px #0000000f; border-radius: 22px 22px 0 0; gap: .4rem; padding: .35rem .5rem calc(.35rem + env(safe-area-inset-bottom)); }
+#tabs { border-top: 0; box-shadow: 0 -4px 20px #0000000f; border-radius: 22px 22px 0 0; gap: .4rem; padding: .35rem .5rem calc(.35rem + var(--safe-bottom)); }
 #tabs button { border-radius: 999px; min-height: 48px; }
 #tabs button[aria-current=true] { box-shadow: none; background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .confetti { border-radius: 99px; width: 8px; height: 8px; }

@@ -641,6 +641,26 @@ def appli_android(browser, errors):
     opened(page)
     print('OK  appli Android : connexion native, liste des feuilles, sans agenda')
 
+def barres_systeme(browser, errors):
+    page = new_page(browser, errors)
+    page.goto(URL + '?demo')
+    # Ce que Capacitor injecte quand la page passe sous les barres d'Android.
+    page.evaluate("""for (const [side, size] of [['top', '40px'], ['bottom', '30px']])
+      document.documentElement.style.setProperty(`--safe-area-inset-${side}`, size); 0""")
+    height = page.viewport_size['height']
+    box = lambda selector: page.locator(selector).first.bounding_box()
+    assert box('#boardname')['y'] >= 40, box('#boardname')
+    assert box('#settings, #palette')['y'] >= 40, box('#palette')
+    page.evaluate('scrollTo(0, document.body.scrollHeight); 0')
+    assert box('#boardname')['y'] >= 40, box('#boardname')          # l'en-tête reste collé sous la barre
+    tab, add, tabs = box('#tabs button'), box('#add'), box('#tabs')
+    assert tab['y'] + tab['height'] <= height - 30, (tab, height)   # au-dessus de la barre de navigation
+    assert add['y'] + add['height'] <= tabs['y'], (add, tabs)
+    page.locator('#palette').click()
+    assert box('#themes')['y'] >= box('header')['y'] + box('header')['height'] - 2, (box('#themes'), box('header'))
+    shot(page, 'barres-systeme')
+    print('OK  barres d\'Android : en-tête, onglets et bouton hors des barres système')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
@@ -655,6 +675,7 @@ with sync_playwright() as p:
     offre_agenda(browser, errors)
     alarmes(browser, errors)
     appli_android(browser, errors)
+    barres_systeme(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.
