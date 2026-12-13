@@ -31,7 +31,7 @@ public class DiagnosticPlugin extends Plugin {
         result.put("nePasDeranger", manager.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL);
         result.put("notificationsPermises", manager.areNotificationsEnabled());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = manager.getNotificationChannel("alarme");
+            NotificationChannel channel = manager.getNotificationChannel("envolee");
             if (channel == null) {
                 result.put("canal", "absent");
             } else {
@@ -47,7 +47,7 @@ public class DiagnosticPlugin extends Plugin {
     public void reglages(PluginCall call) {
         getActivity().startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName())
-            .putExtra(Settings.EXTRA_CHANNEL_ID, "alarme"));
+            .putExtra(Settings.EXTRA_CHANNEL_ID, "envolee"));
         call.resolve();
     }
 }

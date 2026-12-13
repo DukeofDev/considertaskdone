@@ -17,18 +17,19 @@ public class MainActivity extends BridgeActivity {
         createReminderChannel();
     }
 
-    // Canal des rappels : longue sonnerie de l'appli, sur le volume des alarmes. Android ne laisse plus
+    // Canal des rappels : le son « envolée » de l'appli, sur le volume des notifications. Android ne laisse plus
     // modifier le son d'un canal après sa création : changer d'identifiant au besoin.
     private void createReminderChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationChannel channel = new NotificationChannel("alarme", "Rappels de tâches", NotificationManager.IMPORTANCE_HIGH);
-        channel.setSound(Uri.parse("android.resource://" + getPackageName() + "/raw/alarme"), new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
+        NotificationChannel channel = new NotificationChannel("envolee", "Rappels de tâches", NotificationManager.IMPORTANCE_HIGH);
+        channel.setSound(Uri.parse("android.resource://" + getPackageName() + "/raw/envolee"), new AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build());
         channel.enableVibration(true);
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.deleteNotificationChannel("rappels"); // ancien canal au son trop discret
+        manager.deleteNotificationChannel("rappels"); // anciens essais : trop discret, puis trop brusque
+        manager.deleteNotificationChannel("alarme");
         manager.createNotificationChannel(channel);
     }
 }
