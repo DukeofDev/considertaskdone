@@ -16,6 +16,7 @@ const FILES = [
   './js/local.js',
   './js/members.js',
   './js/memory.js',
+  './js/mirror.js',
   './js/people.js',
   './js/schema.js',
   './js/sheets.js',

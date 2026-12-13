@@ -145,7 +145,26 @@ def demo(browser, errors):
 class FakeGoogle:
     """Feuilles en mémoire, avec les droits de partage appliqués comme le ferait Google."""
     def __init__(self):
-        self.sheets, self.gemini_calls, self.user, self.down, self.revoked = {}, [], ('alex@exemple.test', 'Alex'), False, False
+        self.sheets, self.gemini_calls, self.user, self.down, self.denied = {}, [], ('alex@exemple.test', 'Alex'), False, False
+        self.calendars, self.events, self.serial, self.revoked = [], {}, 0, False
+
+    def agenda(self, req, reply):
+        if self.revoked: return reply({'error': {'message': 'insufficient scopes'}}, 403)
+        path = urlparse(req.url).path
+        if path.endswith('/calendarList'): return reply({'items': self.calendars})
+        if path.endswith('/calendars'):
+            self.calendars.append({**req.post_data_json, 'id': 'agenda1'})
+            return reply(self.calendars[-1])
+        eid = path.split('/events/')[1] if '/events/' in path else None
+        if req.method == 'GET': return reply({'items': list(self.events.values())})
+        if req.method == 'DELETE':
+            del self.events[eid]
+            return reply({})
+        if not eid:
+            self.serial += 1
+            eid = f'ev{self.serial}'
+        self.events[eid] = {**req.post_data_json, 'id': eid}
+        return reply(self.events[eid])
 
     def rights(self, sid):
         sheet = self.sheets.get(sid)
@@ -156,7 +175,8 @@ class FakeGoogle:
         if self.down: return route.abort('internetdisconnected')
         def reply(body, status=200):
             route.fulfill(status=status, content_type='application/json', body=json.dumps(body), headers={'access-control-allow-origin': '*'})
-        if self.revoked: return reply({'error': {'message': 'Invalid Credentials'}}, 401)
+        if self.denied: return reply({'error': {'message': 'Invalid Credentials'}}, 401)
+        if 'calendar/v3' in url: return self.agenda(req, reply)
         if 'userinfo' in url: return reply({'email': self.user[0], 'given_name': self.user[1]})
         if 'generativelanguage' in url:
             self.gemini_calls.append(req.headers.get('x-goog-api-key'))
@@ -365,13 +385,13 @@ def offline(browser, errors):
     page.reload()
     expect(page.locator('[data-section="mine"] .card', has_text='écrite sans réseau')).to_be_visible()
 
-    fake.down, fake.revoked = False, True                                # Google retire l'accès avant l'heure prévue
+    fake.down, fake.denied = False, True                                # Google retire l'accès avant l'heure prévue
     page.reload()
     expect(page.locator('#signin')).to_have_text('Reconnecter')
     page.locator('#settings').click()
     page.get_by_role('button', name='Changer de tableau').click()
     expect(page.locator('#signin')).to_have_text('Reconnecter')          # aussi sur la liste des tableaux
-    fake.revoked = False
+    fake.denied = False
     page.locator('#signin').click()
     expect(page.locator('#signin')).to_have_count(0)
     page.get_by_role('button', name='Mes tâches').click()
@@ -390,6 +410,38 @@ def offline(browser, errors):
     expect(page.locator('#boardname')).to_have_text('Mes tâches')
     print('OK  sans réseau : ouverture, ajout, coche, reprise après rechargement, envoi sans doublon, déconnexion prudente')
 
+def gestures(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    add(page, 'à glisser', 'T-001')
+    page.wait_for_timeout(500)
+    tasks = fake.sheets['feuille1']['tabs']['Tâches']
+    target = page.locator('[data-section="mine"] .card', has_text='à glisser')
+
+    kept = target.element_handle()
+    page.evaluate("dispatchEvent(new Event('online'))")                   # relecture sans rien de neuf
+    page.wait_for_timeout(700)
+    assert kept.evaluate('el => el.isConnected'), 'l\'écran est redessiné pour rien'
+
+    front = target.locator('.front')                                      # doigt posé, glissement entamé…
+    front.evaluate("el => el.scrollIntoView({block: 'center'})")
+    box = front.bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+    page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x - 60, y, steps=3)
+    other = [''] * 21
+    for i, v in {0: 'T-002', 1: 'arrivée d\'ailleurs', 3: 'Alex', 5: 'À faire', 9: 'Sam'}.items(): other[i] = v
+    tasks.append(other)
+    page.evaluate("dispatchEvent(new Event('online'))")                   # …et du neuf arrive de la feuille
+    page.wait_for_timeout(700)
+    page.mouse.move(x - 160, y, steps=3); page.mouse.up()
+    expect(target).to_have_count(0)                                       # le geste a compté
+    expect(page.locator('[data-section="mine"] .card', has_text='ailleurs')).to_be_visible()
+    page.wait_for_timeout(500)
+    assert tasks[1][5] == 'Fait', tasks[1]
+    print('OK  gestes : une synchronisation ne coupe pas un glissement')
+
 def installed(browser, errors):
     page = new_page(browser, errors, workers='allow')
     page.goto(URL + '?demo')
@@ -399,6 +451,77 @@ def installed(browser, errors):
     expect(page.locator('.card').first).to_be_visible()
     print('OK  la page se rouvre sans réseau (service worker)')
 
+def add_dated(page, title, time, expected, rappel=None):
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill(title)
+    page.locator('input[name="date"]').fill('2027-01-10')
+    page.locator('input[name="time"]').fill(time)
+    if rappel:
+        page.locator('dialog summary').click()
+        page.locator('select[name="Rappel ?"]').select_option(rappel)
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text(f'Ajoutée : {expected}')
+
+def type_dated(page, title, time):
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill(title)
+    page.locator('input[name="date"]').fill('2027-01-10')
+    page.locator('input[name="time"]').fill(time)
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+
+def agenda(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    add_dated(page, 'appeler le garage', '10:00', 'T-001', rappel='Non')
+    assert fake.calendars == []                                  # rien sans activation
+    page.locator('#settings').click()
+    page.locator('#agenda').click()
+    assert 'calendar' not in page.evaluate('window.__scope')     # l'explication vient avant Google
+    shot(page, 'agenda')
+    page.locator('#authorize').click()
+    expect(page.locator('#dialog')).to_contain_text('1 sans rappel : elle ne sonnera pas')
+    shot(page, 'agenda-bilan')
+    page.locator('#dialog button', has_text='OK').click()
+    assert 'calendar.app.created' in page.evaluate('window.__scope')
+    assert [e['extendedProperties']['private']['taskId'] for e in fake.events.values()] == ['T-001'], fake.events
+    add_dated(page, 'rapporter le colis', '11:00', 'T-002')
+    page.wait_for_timeout(500)
+    assert len(fake.events) == 2, fake.events
+    page.locator('[data-section="mine"] .card', has_text='garage').locator('.check').click()
+    page.wait_for_timeout(1000)
+    assert len(fake.events) == 1 and len(fake.calendars) == 1, fake.events
+    ids = lambda: sorted(e['extendedProperties']['private']['taskId'] for e in fake.events.values())
+    fake.down = True                                             # sans réseau : pas d'alarme sur l'agenda
+    type_dated(page, 'sortir le chien', '07:00')
+    page.wait_for_timeout(700)
+    expect(page.locator('#toast')).to_contain_text('Gardée sur l')
+    fake.down = False
+    page.evaluate("dispatchEvent(new Event('online'))")
+    expect(page.locator('.banner')).to_have_count(0)
+    page.wait_for_timeout(700)
+    assert ids() == ['T-002', 'T-003'], ids()                    # copiée une seule fois, avec son vrai ID
+    page.locator('[data-section="mine"] .card', has_text='chien').locator('.check').click()
+    page.wait_for_timeout(700)
+    assert ids() == ['T-002'], ids()
+    fake.revoked = True
+    type_dated(page, 'arroser', '08:00')                  # le refus remplace aussitôt « Ajoutée »
+    expect(page.locator('#toast')).to_contain_text('accès refusé')
+    page.locator('#settings').click()
+    expect(page.locator('#agenda')).to_contain_text('Réactiver')
+    fake.revoked = False
+    page.locator('#agenda').click()
+    page.locator('#authorize').click()
+    expect(page.locator('#dialog')).to_contain_text('à jour')
+    page.locator('#dialog button', has_text='OK').click()
+    assert len(fake.events) == 2, fake.events
+    page.locator('#settings').click()
+    page.locator('#agendaoff').click()
+    expect(page.locator('#toast')).to_contain_text('événements retirés')
+    assert fake.events == {}, fake.events
+    print('OK  agenda : activation expliquée, miroir, tâche faite retirée, accès révoqué, arrêt')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
@@ -406,7 +529,9 @@ with sync_playwright() as p:
     google(browser, errors)
     overdue_recurrence(browser, errors)
     offline(browser, errors)
+    gestures(browser, errors)
     installed(browser, errors)
+    agenda(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.
