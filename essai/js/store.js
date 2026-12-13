@@ -52,7 +52,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
   async function add(draft, state, source = '') {
     const rows = await readRows();
     const rowNumber = rows.reduce((last, r, i) => (r[1] ? i + 2 : last), 1) + 1;
-    const task = { ...draft, 'ID': nextId(rows.map((r) => r[0] ?? '')), 'Date de création': formatDateTime(now()) };
+    const task = { ...draft, 'ID': nextId(rows.map((r) => r[0] ?? '')), 'Date de création': draft['Date de création'] || formatDateTime(now()) };
     const line = taskToRow(task);
     if (state.signs) line.push(email, '');
     if (state.marks && source) {
@@ -87,7 +87,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     const all = (await readRows()).filter((r) => r[1]).map((r) => toTask(r, state.marks));
     if (hasSuccessor(all, done)) return null;
 
-    const next = await add({ ...done, 'Statut': 'À faire', 'Terminé le': '', 'Échéance': due }, state, done.ID);
+    const next = await add({ ...done, 'Statut': 'À faire', 'Terminé le': '', 'Date de création': '', 'Échéance': due }, state, done.ID);
     if (state.marks) {
       // Coché sur deux appareils en même temps : seule la première occurrence (la plus basse) reste.
       const rows = await readRows();
@@ -195,20 +195,24 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
       return created;
     }),
 
-    update: (id, changes) => serial(async () => {
+    // `at` : heure du geste ; `force` : sans vérifier les conflits ; `retry` : deuxième essai du même changement.
+    update: (id, changes, { at: when, force = false, retry = false } = {}) => serial(async () => {
       const state = await prepare();
       const rows = await readRows();
       const index = rows.findIndex((r) => r[0] === id);
       if (index < 0) throw new Error(`Tâche ${id} introuvable dans la feuille.`);
       const row = index + 2;
+      // Dernière modification gagne : la feuille a été signée après ce geste, on n'écrase pas.
+      const signed = / · (\d{4}-\d{2}-\d{2} \d{2}:\d{2})$/.exec(rows[index][22] ?? '');
+      if (when && !force && state.signs && signed && signed[1] > when) return { created: null, conflict: rows[index][22] };
       const data = Object.entries(changes)
         .filter(([field]) => COLUMNS.indexOf(field) > 0)
         .map(([field, value]) => ({ range: at(`${col(COLUMNS.indexOf(field))}${row}`), values: [[value]] }));
-      if (state.signs) data.push({ range: at(`W${row}`), values: [[`${email} · ${formatDateTime(now())}`]] });
+      if (state.signs) data.push({ range: at(`W${row}`), values: [[`${email} · ${when ?? formatDateTime(now())}`]] });
       await api.update(sheetId, data);
 
       const before = rowToTask(rows[index]);
-      if (changes['Statut'] !== 'Fait' || before['Statut'] === 'Fait') return { created: null };
+      if (changes['Statut'] !== 'Fait' || (before['Statut'] === 'Fait' && !retry)) return { created: null };
       return { created: await followUp({ ...before, ...changes }, state) };
     }),
   };
