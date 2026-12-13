@@ -2,16 +2,18 @@
 import { COLUMNS, UNASSIGNED } from './schema.js';
 import { formatDateTime } from './dates.js';
 import { isOpen } from './actions.js';
+import { label, locale } from './i18n.js';
 
 const isUnassigned = (t) => !t['Assigné à'] || t['Assigné à'] === UNASSIGNED;
 const list = (s) => s.split(',').map((x) => x.trim());
 const byDue = (a, b) => (a['Échéance'] || '9999').localeCompare(b['Échéance'] || '9999');
+const shown = (task, column) => label(column, task[column]);
 const RANK = { Haute: 0, Moyenne: 1, '': 1, Basse: 2 };
 const SORTS = {
   due: byDue,
   priority: (a, b) => (RANK[a['Priorité']] ?? 1) - (RANK[b['Priorité']] ?? 1) || byDue(a, b),
-  person: (a, b) => a['Assigné à'].localeCompare(b['Assigné à'], 'fr') || byDue(a, b),
-  category: (a, b) => (a['Catégorie'] || 'zzz').localeCompare(b['Catégorie'] || 'zzz', 'fr') || byDue(a, b),
+  person: (a, b) => shown(a, 'Assigné à').localeCompare(shown(b, 'Assigné à'), locale()) || byDue(a, b),
+  category: (a, b) => (shown(a, 'Catégorie') || 'zzz').localeCompare(shown(b, 'Catégorie') || 'zzz', locale()) || byDue(a, b),
 };
 
 export const sort = (tasks, key = 'due') => [...tasks].sort(SORTS[key] ?? byDue);
@@ -53,5 +55,5 @@ const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export function search(tasks, query) {
   const q = fold(query.trim());
   if (!q) return [];
-  return sort(tasks.filter((t) => t['Statut'] !== 'Annulé' && COLUMNS.some((c) => fold(t[c]).includes(q))));
+  return sort(tasks.filter((t) => t['Statut'] !== 'Annulé' && COLUMNS.some((c) => fold(t[c]).includes(q) || fold(shown(t, c)).includes(q))));
 }

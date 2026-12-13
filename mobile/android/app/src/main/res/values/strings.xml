@@ -4,4 +4,9 @@
     <string name="title_activity_main">ConsiderTaskDone</string>
     <string name="package_name">com.considertaskdone.app</string>
     <string name="custom_url_scheme">com.considertaskdone.app</string>
+    <!-- Anglais par défaut ; le français est dans values-fr. Suit la langue du téléphone. -->
+    <string name="reminder_channel">Task reminders</string>
+    <string name="sign_in_cancelled">Sign-in cancelled (code %1$d)</string>
+    <string name="sign_in_no_detail">%1$s, no detail</string>
+    <string name="sign_in_status">%1$s, Google status %2$d: %3$s</string>
 </resources>

@@ -1,6 +1,7 @@
 // Lecture et écriture d'un tableau. Les lignes se retrouvent par ID ; rien n'est jamais effacé.
 import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices, UNASSIGNED } from './schema.js';
 import { changeMembers } from './members.js';
+import { t } from './i18n.js';
 import { formatDateTime, hasPassed, upcomingOccurrence, isLaterOccurrence } from './dates.js';
 
 const col = (i) => String.fromCharCode(65 + i);
@@ -22,7 +23,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
 
   function checkHeader(header = []) {
     if (!COLUMNS.every((c, i) => header[i] === c)) {
-      throw new Error('Cette feuille n\'a pas les bonnes colonnes. Choisis une autre feuille ou crée un nouveau tableau.');
+      throw new Error(t('Cette feuille n\'a pas les bonnes colonnes. Choisis une autre feuille ou crée un nouveau tableau.'));
     }
     const extra = [header[21] ?? '', header[22] ?? ''];
     const source = header[23] ?? '';
@@ -200,7 +201,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
       const state = await prepare();
       const rows = await readRows();
       const index = rows.findIndex((r) => r[0] === id);
-      if (index < 0) throw new Error(`Tâche ${id} introuvable dans la feuille.`);
+      if (index < 0) throw new Error(t('Tâche {id} introuvable dans la feuille.', { id }));
       const row = index + 2;
       // Dernière modification gagne : la feuille a été signée après ce geste, on n'écrase pas.
       const signed = / · (\d{4}-\d{2}-\d{2} \d{2}:\d{2})$/.exec(rows[index][22] ?? '');

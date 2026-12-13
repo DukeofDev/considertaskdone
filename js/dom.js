@@ -13,9 +13,9 @@ export function h(tag, props = {}, ...children) {
 
 export const option = (value, label = value || '—', selected = false) => h('option', { value, selected }, label);
 
-export function select(name, values, current, extra = {}) {
+export function select(name, values, current, extra = {}, shown = (v) => v) {
   const all = current && !values.includes(current) ? [...values, current] : values;
-  return h('select', { name, ...extra }, all.map((v) => option(v, v || '—', v === current)));
+  return h('select', { name, ...extra }, all.map((v) => option(v, v ? shown(v) : '—', v === current)));
 }
 
 export const store = {

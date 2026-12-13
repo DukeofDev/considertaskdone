@@ -77,3 +77,8 @@ test('nouvelle feuille sans langue précisée : en français', async () => {
   const id = await sheetLanguage(raw).create('ConsiderTaskDone', tabs());
   assert.deepEqual(Object.keys(raw.data[id]), [TASKS_TAB, SCHEMA_TAB]);
 });
+
+test('mauvaise feuille (ni « Tâches » ni « Tasks ») : un message clair', async () => {
+  const api = sheetLanguage(memoryApi({ s1: { 'Feuille 1': [[]] } }));
+  await assert.rejects(api.get('s1', `'${TASKS_TAB}'!A1:X`), /pas les bonnes colonnes/);
+});

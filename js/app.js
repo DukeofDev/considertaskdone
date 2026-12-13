@@ -17,6 +17,8 @@ import { COLUMNS, UNASSIGNED, BASE_CHOICES, TASKS_TAB, SCHEMA_TAB, templateSheet
 import { formatDate, weekDays, addDays } from './dates.js';
 import { THEMES, NEUTRAL } from './themes.js';
 import { celebrate, softly } from './effects.js';
+import { t, label, fieldName, getLang, locale } from './i18n.js';
+import { sheetLanguage } from './sheetlang.js';
 
 const demo = new URLSearchParams(location.search).has('demo');
 const configured = Boolean(config.clientId && config.apiKey && config.appId);
@@ -34,10 +36,10 @@ const ui = { tab: 'home', day: formatDate(new Date()), person: '', sort: 'due', 
 const signedIn = () => session && session.expires > Date.now();
 const token = () => {
   if (signedIn()) return session.token;
-  throw Object.assign(new Error('Ta connexion Google a expiré.'), { status: 401 });
+  throw Object.assign(new Error(t('Ta connexion Google a expiré.')), { status: 401 });
 };
 // Jeton refusé avant son heure : la session est tenue pour expirée, ce qui fait proposer « Reconnecter ».
-const googleApi = () => sheetsApi(token, async (...args) => {
+const googleApi = () => sheetLanguage(sheetsApi(token, async (...args) => {
   const response = await fetch(...args);
   if (response.status === 401 && session) {
     session = { ...session, expires: 0 };
@@ -45,12 +47,12 @@ const googleApi = () => sheetsApi(token, async (...args) => {
     render();
   }
   return response;
-});
+}));
 const userKey = (name) => `${name}.${demo ? 'demo' : session.email}`;
 
 // ---------- Thème ----------
 function applyTheme() {
-  const theme = THEMES.find((t) => t.id === store.get('theme')) ?? THEMES[0];
+  const theme = THEMES.find((x) => x.id === store.get('theme')) ?? THEMES[0];
   const mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   for (const [k, v] of Object.entries({ ...NEUTRAL[mode], accent: theme[mode].accent, 'on-accent': theme[mode].onAccent })) {
     document.documentElement.style.setProperty(`--${k}`, v);
@@ -61,14 +63,30 @@ $('palette').addEventListener('click', () => {
   const panel = $('themes');
   panel.hidden = !panel.hidden;
 });
-$('themes').append(...THEMES.map((t) => h('button', { type: 'button', onclick: () => { store.set('theme', t.id); applyTheme(); } },
-  h('i', { style: `background:linear-gradient(90deg,${t.light.accent} 50%,${t.dark.accent} 50%)` }), t.name)));
+$('themes').append(...THEMES.map((theme) => h('button', { type: 'button', onclick: () => { store.set('theme', theme.id); applyTheme(); } },
+  h('i', { style: `background:linear-gradient(90deg,${theme.light.accent} 50%,${theme.dark.accent} 50%)` }), t(theme.name))));
+
+// ---------- Langue ----------
+// Le plus simple et le plus sûr : on garde le choix et on recharge la page.
+function switchLanguage(next) {
+  store.set('lang', next);
+  location.reload();
+}
+
+// Les textes écrits dans index.html.
+function translatePage() {
+  document.documentElement.lang = locale();
+  const names = { palette: t('Changer de couleurs'), refresh: t('Actualiser'), settings: t('Réglages'), add: t('Ajouter une tâche') };
+  for (const [id, name] of Object.entries(names)) $(id).setAttribute('aria-label', name);
+  const tabs = { home: t('Accueil'), all: t('Toutes'), search: t('Recherche') };
+  for (const b of $('tabs').children) b.textContent = tabs[b.dataset.tab];
+}
 
 // ---------- Messages ----------
 let toastTimer;
 function toast(message, undo) {
   clearTimeout(toastTimer);
-  toastBox.replaceChildren(h('span', {}, message), undo && h('button', { type: 'button', onclick: () => { toastBox.hidden = true; undo(); } }, 'Annuler') || '');
+  toastBox.replaceChildren(h('span', {}, message), undo && h('button', { type: 'button', onclick: () => { toastBox.hidden = true; undo(); } }, t('Annuler')) || '');
   toastBox.hidden = false;
   toastTimer = setTimeout(() => { toastBox.hidden = true; }, undo ? 5000 : 4000);
 }
@@ -80,10 +98,10 @@ function openDialog(...content) {
 const closeDialog = () => dialog.close();
 
 function friendly(error) {
-  if (error.status === 401) return 'Ta connexion Google a expiré. Reconnecte-toi.';
-  if (error.status === 403) return 'Google refuse : tu n\'as pas le droit de modifier cette feuille.';
-  if (error.status === 404) return 'Feuille introuvable, ou pas partagée avec ce compte. Choisis-la de nouveau.';
-  if (error instanceof TypeError) return 'Pas de réseau pour joindre Google.';
+  if (error.status === 401) return t('Ta connexion Google a expiré. Reconnecte-toi.');
+  if (error.status === 403) return t('Google refuse : tu n\'as pas le droit de modifier cette feuille.');
+  if (error.status === 404) return t('Feuille introuvable, ou pas partagée avec ce compte. Choisis-la de nouveau.');
+  if (error instanceof TypeError) return t('Pas de réseau pour joindre Google.');
   return error.message;
 }
 
@@ -98,7 +116,7 @@ function ring() {
   if (!plugin || demo) return;
   alarmQueue = alarmQueue
     .then(() => (board && session ? syncAlarms(plugin, tasks.map((t) => ({ ...t })), { me, board: board.id }) : null))
-    .catch((error) => toast(`Alarmes non programmées. ${error.message}`));
+    .catch((error) => toast(t('Alarmes non programmées. {reason}', { reason: error.message })));
 }
 
 async function silence() {
@@ -129,8 +147,8 @@ function mirror({ off = false } = {}) {
         // Accès retiré ou refusé : le reste de l'outil continue.
         session = { ...session, calendar: false };
         store.set('session', session);
-        toast('Agenda : accès refusé. Réactive les rappels dans les réglages.');
-      } else toast(`Agenda non mis à jour. ${error.message}`);
+        toast(t('Agenda : accès refusé. Réactive les rappels dans les réglages.'));
+      } else toast(t('Agenda non mis à jour. {reason}', { reason: error.message }));
       return false;
     }
   });
@@ -139,8 +157,8 @@ function mirror({ off = false } = {}) {
 
 async function authorizeAgenda() {
   const next = await google_.signIn(config.clientId, { calendar: true });
-  if (next.email !== session.email) throw new Error(`Choisis le même compte : ${session.email}.`);
-  if (!next.calendar) throw new Error('Il faut cocher les accès à l\'agenda dans la fenêtre de Google.');
+  if (next.email !== session.email) throw new Error(t('Choisis le même compte : {email}.', { email: session.email }));
+  if (!next.calendar) throw new Error(t('Il faut cocher les accès à l\'agenda dans la fenêtre de Google.'));
   session = next;
   store.set('session', session);
   store.set(userKey('agenda'), true);
@@ -151,13 +169,14 @@ async function authorizeAgenda() {
 
 // Reste affiché : il faut le lire pour savoir pourquoi rien ne sonne ou où trouver l'agenda.
 function showMirrorResult({ total, silent }) {
-  const s = (n) => (n > 1 ? 's' : '');
   openDialog(h('div', {},
-    h('h2', {}, 'Agenda « ConsiderTaskDone » à jour'),
-    h('p', {}, `${total} tâche${s(total)} copiée${s(total)}.`),
-    silent > 0 && h('p', { className: 'banner' }, `${silent} sans rappel : ${silent > 1 ? 'elles ne sonneront pas' : 'elle ne sonnera pas'}. Pour être averti, mets « Rappel ? » à Oui dans la tâche.`),
-    h('p', { className: 'hint' }, 'Sur ton téléphone, si tu ne le vois pas : ouvre Google Agenda, puis le menu, et coche l\'agenda « ConsiderTaskDone » sous ton compte.'),
-    h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: closeDialog }, 'OK'))));
+    h('h2', {}, t('Agenda « ConsiderTaskDone » à jour')),
+    h('p', {}, total > 1 ? t('{total} tâches copiées.', { total }) : t('{total} tâche copiée.', { total })),
+    silent > 0 && h('p', { className: 'banner' }, silent > 1
+      ? t('{silent} sans rappel : elles ne sonneront pas. Pour être averti, mets « Rappel ? » à Oui dans la tâche.', { silent })
+      : t('{silent} sans rappel : elle ne sonnera pas. Pour être averti, mets « Rappel ? » à Oui dans la tâche.', { silent })),
+    h('p', { className: 'hint' }, t('Sur ton téléphone, si tu ne le vois pas : ouvre Google Agenda, puis le menu, et coche l\'agenda « ConsiderTaskDone » sous ton compte.')),
+    h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: closeDialog }, t('OK')))));
 }
 
 // Proposé une seule fois, au moment où ça sert : la première tâche à soi avec une date.
@@ -172,29 +191,29 @@ function offerAgenda(task) {
 function explainAgenda(offered = false) {
   google_.preload().catch((e) => toast(e.message));
   openDialog(h('div', {},
-    h('h2', {}, offered ? 'Veux-tu que ton téléphone te le rappelle ?' : 'Rappels par l\'agenda'),
-    h('p', {}, 'L\'appli crée dans ton Google Agenda un agenda « ConsiderTaskDone » et y copie les tâches datées qui te sont assignées. Ton téléphone sonne alors pour les tâches où « Rappel ? » est à Oui.'),
-    h('p', {}, 'Pour changer une tâche, fais-le ici : ce que tu modifies dans l\'agenda est remplacé. La mise à jour se fait quand l\'appli est ouverte.'),
-    h('p', { className: 'hint' }, 'Google demandera de créer des agendas et de voir la liste des tiens (pour retrouver « ConsiderTaskDone »). Tes autres événements restent hors d\'accès.'),
-    offered && h('p', { className: 'hint' }, 'Tu pourras aussi le faire plus tard dans ⚙️.'),
+    h('h2', {}, offered ? t('Veux-tu que ton téléphone te le rappelle ?') : t('Rappels par l\'agenda')),
+    h('p', {}, t('L\'appli crée dans ton Google Agenda un agenda « ConsiderTaskDone » et y copie les tâches datées qui te sont assignées. Ton téléphone sonne alors pour les tâches où « Rappel ? » est à Oui.')),
+    h('p', {}, t('Pour changer une tâche, fais-le ici : ce que tu modifies dans l\'agenda est remplacé. La mise à jour se fait quand l\'appli est ouverte.')),
+    h('p', { className: 'hint' }, t('Google demandera de créer des agendas et de voir la liste des tiens (pour retrouver « ConsiderTaskDone »). Tes autres événements restent hors d\'accès.')),
+    offered && h('p', { className: 'hint' }, t('Tu pourras aussi le faire plus tard dans ⚙️.')),
     h('div', { className: 'actions' },
-      h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, 'Plus tard'),
-      h('button', { type: 'button', className: 'primary', id: 'authorize', onclick: (e) => busy(e.currentTarget, authorizeAgenda) }, 'Autoriser'))));
+      h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, t('Plus tard')),
+      h('button', { type: 'button', className: 'primary', id: 'authorize', onclick: (e) => busy(e.currentTarget, authorizeAgenda) }, t('Autoriser')))));
 }
 
 async function stopAgenda() {
   closeDialog();
   const removed = session.calendar && await mirror({ off: true });
   store.set(userKey('agenda'), null);
-  toast(removed ? 'Rappels arrêtés, événements retirés' : 'Rappels arrêtés. Les événements déjà créés restent dans ton agenda.');
+  toast(removed ? t('Rappels arrêtés, événements retirés') : t('Rappels arrêtés. Les événements déjà créés restent dans ton agenda.'));
 }
 
 function agendaButtons() {
   if (inApp()) return []; // le téléphone sonne lui-même
   const active = mirrorOn() && session.calendar;
   return [
-    !active && h('button', { type: 'button', className: 'ghost', id: 'agenda', onclick: () => explainAgenda() }, mirrorOn() ? '📅 Réactiver les rappels par l\'agenda' : '📅 Rappels par l\'agenda'),
-    mirrorOn() && h('button', { type: 'button', className: 'ghost', id: 'agendaoff', onclick: stopAgenda }, 'Arrêter les rappels par l\'agenda'),
+    !active && h('button', { type: 'button', className: 'ghost', id: 'agenda', onclick: () => explainAgenda() }, mirrorOn() ? t('📅 Réactiver les rappels par l\'agenda') : t('📅 Rappels par l\'agenda')),
+    mirrorOn() && h('button', { type: 'button', className: 'ghost', id: 'agendaoff', onclick: stopAgenda }, t('Arrêter les rappels par l\'agenda')),
   ];
 }
 
@@ -206,7 +225,7 @@ function boardStore(id) {
 
 // Ce que l'écran montre. Sert à ne pas redessiner quand rien n'a changé.
 let painted = '';
-const stamp = () => JSON.stringify([tasks.map(({ pending, ...t }) => t), choices, waiting, unreachable, Boolean(signedIn()), readOnly]);
+const stamp = () => JSON.stringify([tasks.map(({ pending, ...task }) => task), choices, waiting, unreachable, Boolean(signedIn()), readOnly]);
 
 // Un redessin remplace les cartes : pendant qu'un doigt en tient une, il attend qu'il la lâche.
 let held = false, later = false;
@@ -242,7 +261,7 @@ async function refresh({ quiet = false } = {}) {
     if (asked !== revision || current !== repo) return null; // une modification est arrivée pendant la lecture
     unreachable = false;
     show(data);
-    if (!quiet) toast('À jour');
+    if (!quiet) toast(t('À jour'));
     await catchUp();
     mirror();
     return data;
@@ -269,7 +288,7 @@ async function catchUp() {
       render();
     }
   } catch (error) {
-    toast(`La prochaine tâche récurrente n'a pas été créée. ${friendly(error)}`);
+    toast(t('La prochaine tâche récurrente n\'a pas été créée. {reason}', { reason: friendly(error) }));
   }
   writes--;
 }
@@ -279,7 +298,7 @@ const withMe = (all) => (all['Assigné à'].includes(me) ? all : { ...all, 'Assi
 // Les membres se gèrent en ligne seulement ; les tâches, elles, attendent sur l'appareil.
 function needsSignIn() {
   if (demo || signedIn()) return false;
-  toast('Reconnecte-toi à Google pour gérer les membres.');
+  toast(t('Reconnecte-toi à Google pour gérer les membres.'));
   return true;
 }
 
@@ -299,7 +318,7 @@ async function write(job) {
     await job();
   } catch (error) {
     if (error.status === 403) readOnly = true;
-    toast(`Non enregistré. ${friendly(error)}`);
+    toast(t('Non enregistré. {reason}', { reason: friendly(error) }));
     writes--;
     await refresh({ quiet: true });
     return;
@@ -328,13 +347,13 @@ function act(action, task) {
   const id = task['ID'];
   let next;
   const saved = apply(task, changes, (created) => { next = created; });
-  const messages = { postpone: 'Reportée à demain', claim: 'C\'est à toi', cancel: 'Supprimée', reopen: 'Remise à faire' };
+  const messages = { postpone: t('Reportée à demain'), claim: t('C\'est à toi'), cancel: t('Supprimée'), reopen: t('Remise à faire') };
   let message = messages[action];
   if (action === 'done') message = celebrate();
   if (action === 'postpone') softly();
-  const undo = () => apply(tasks.find((t) => t['ID'] === id) ?? task, previous);
+  const undo = () => apply(tasks.find((x) => x['ID'] === id) ?? task, previous);
   toast(message, undo);
-  saved.then(() => next && toast(`${message} Prochaine : ${when(next['Échéance'])}`, undo));
+  saved.then(() => next && toast(`${message} ${t('Prochaine : {date}', { date: when(next['Échéance']) })}`, undo));
 }
 
 function analyze(text) {
@@ -364,9 +383,9 @@ function openMembers(form) {
     if (change.from != null && change.to != null) {
       const to = names[before.indexOf(change.from)];
       renamed[change.from] = to;
-      for (const t of tasks) {
-        if (t['Assigné à'] === change.from) t['Assigné à'] = to;
-        t['Participants'] = t['Participants'].split(',').map((p) => renamed[p.trim()] ?? p.trim()).filter(Boolean).join(', ');
+      for (const task of tasks) {
+        if (task['Assigné à'] === change.from) task['Assigné à'] = to;
+        task['Participants'] = task['Participants'].split(',').map((p) => renamed[p.trim()] ?? p.trim()).filter(Boolean).join(', ');
       }
       if (change.from === me) {
         me = to;
@@ -398,7 +417,7 @@ function openForm(existing) {
         const changes = Object.fromEntries(COLUMNS.filter((c) => next[c] !== existing[c]).map((c) => [c, next[c]]));
         let follow;
         apply(existing, changes, (created) => { follow = created; })
-          .then(() => toast(follow ? `Enregistré. Prochaine : ${when(follow['Échéance'])}` : 'Enregistré'));
+          .then(() => toast(follow ? t('Enregistré. Prochaine : {date}', { date: when(follow['Échéance']) }) : t('Enregistré')));
       } else {
         const draft = validate({ ...task, ...values, 'Créé par': me }, me);
         store.set(lastKey, Object.fromEntries(REMEMBERED.map((k) => [k, draft[k]])));
@@ -408,7 +427,7 @@ function openForm(existing) {
         write(async () => {
           Object.assign(shown, await repo.create(draft), { pending: false });
           render();
-          toast(shown.queued ? 'Gardée sur l\'appareil, envoyée dès que possible.' : `Ajoutée : ${shown['ID']}`);
+          toast(shown.queued ? t('Gardée sur l\'appareil, envoyée dès que possible.') : t('Ajoutée : {id}', { id: shown['ID'] }));
         });
         offerAgenda(draft);
       }
@@ -421,13 +440,13 @@ function openDetail(task) {
   const link = /^https?:\/\//i.test(task['Lien']);
   openDialog(h('div', { className: 'detail' },
     h('h2', {}, task['Tâche']),
-    h('dl', {}, COLUMNS.flatMap((c) => [h('dt', {}, c), h('dd', {}, c === 'ID' && task.queued ? 'En attente d\'envoi' : c === 'Lien' && link ? h('a', { href: task[c], target: '_blank', rel: 'noopener noreferrer' }, task[c]) : task[c] || '—')])),
-    task.createdBy && h('p', { className: 'hint' }, `Créée par le compte ${task.createdBy}`),
-    task.modifiedBy && h('p', { className: 'hint' }, `Dernière modification : ${task.modifiedBy}`),
+    h('dl', {}, COLUMNS.flatMap((c) => [h('dt', {}, fieldName(c)), h('dd', {}, c === 'ID' && task.queued ? t('En attente d\'envoi') : c === 'Lien' && link ? h('a', { href: task[c], target: '_blank', rel: 'noopener noreferrer' }, task[c]) : label(c, task[c]) || '—')])),
+    task.createdBy && h('p', { className: 'hint' }, t('Créée par le compte {email}', { email: task.createdBy })),
+    task.modifiedBy && h('p', { className: 'hint' }, t('Dernière modification : {by}', { by: task.modifiedBy })),
     h('div', { className: 'actions' },
-      h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, 'Fermer'),
-      !readOnly && !task.pending && task['Statut'] !== 'Annulé' && h('button', { type: 'button', className: 'ghost danger', onclick: () => { closeDialog(); act('cancel', task); } }, 'Supprimer'),
-      !readOnly && !task.pending && h('button', { type: 'button', className: 'primary', onclick: () => openForm(task) }, 'Modifier'))));
+      h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, t('Fermer')),
+      !readOnly && !task.pending && task['Statut'] !== 'Annulé' && h('button', { type: 'button', className: 'ghost danger', onclick: () => { closeDialog(); act('cancel', task); } }, t('Supprimer')),
+      !readOnly && !task.pending && h('button', { type: 'button', className: 'primary', onclick: () => openForm(task) }, t('Modifier')))));
 }
 
 // ---------- Vues ----------
@@ -437,75 +456,75 @@ function section(key, label, list, { late = false, empty = '' } = {}) {
   const go = (p) => { ui.pages[key] = p; render(); };
   return h('section', { className: late ? 'late' : '', 'data-section': key },
     h('h2', {}, label, h('small', {}, String(list.length))),
-    items.map((t) => card(t, { me, late, readOnly, onAction: act, onDetail: openDetail })),
+    items.map((task) => card(task, { me, late, readOnly, onAction: act, onDetail: openDetail })),
     !list.length && h('p', { className: 'hint' }, empty),
     pages > 1 && h('nav', { className: 'pager' },
-      h('button', { type: 'button', disabled: page === 1, onclick: () => go(page - 1) }, 'Précédent'),
-      h('span', {}, `Page ${page} sur ${pages}`),
-      h('button', { type: 'button', disabled: page === pages, onclick: () => go(page + 1) }, 'Suivant')));
+      h('button', { type: 'button', disabled: page === 1, onclick: () => go(page - 1) }, t('Précédent')),
+      h('span', {}, t('Page {page} sur {pages}', { page, pages })),
+      h('button', { type: 'button', disabled: page === pages, onclick: () => go(page + 1) }, t('Suivant'))));
 }
 
 function calendar() {
   const today = formatDate(new Date());
   const move = (n) => { ui.day = addDays(ui.day, n); render(); };
   return h('div', { className: 'week' },
-    h('button', { type: 'button', 'aria-label': 'Semaine précédente', onclick: () => move(-7) }, '‹'),
+    h('button', { type: 'button', 'aria-label': t('Semaine précédente'), onclick: () => move(-7) }, '‹'),
     weekDays(ui.day).map((iso) => {
-      const count = views.onDay(tasks, iso).filter((t) => t['Statut'] !== 'Fait').length;
+      const count = views.onDay(tasks, iso).filter((task) => task['Statut'] !== 'Fait').length;
       const d = new Date(`${iso}T12:00`);
       return h('button', {
         type: 'button', 'data-day': iso, className: [iso === ui.day && 'selected', iso === today && 'today'].filter(Boolean).join(' '),
-        'aria-label': `${when(iso)}, ${count} à faire`, onclick: () => { ui.day = iso; render(); },
-      }, h('span', {}, d.toLocaleDateString('fr-CA', { weekday: 'narrow' })), h('b', {}, String(d.getDate())), h('i', {}, count ? '•' : ''));
+        'aria-label': t('{date}, {count} à faire', { date: when(iso), count }), onclick: () => { ui.day = iso; render(); },
+      }, h('span', {}, d.toLocaleDateString(locale(), { weekday: 'narrow' })), h('b', {}, String(d.getDate())), h('i', {}, count ? '•' : ''));
     }),
-    h('button', { type: 'button', 'aria-label': 'Semaine suivante', onclick: () => move(7) }, '›'));
+    h('button', { type: 'button', 'aria-label': t('Semaine suivante'), onclick: () => move(7) }, '›'));
 }
 
 function renderHome() {
   const view = views.home(tasks, me);
   return [
     calendar(),
-    section('day', ui.day === formatDate(new Date()) ? 'Aujourd\'hui' : when(ui.day), views.onDay(tasks, ui.day), { empty: 'Rien de prévu.' }),
-    section('overdue', 'En retard', view.overdue, { late: true }),
-    section('mine', 'Mes tâches', view.tasks, { empty: 'Rien pour toi. Profites-en.' }),
-    section('appointments', 'Rendez-vous', view.appointments),
-    section('unassigned', 'Non assigné', view.unassigned),
+    section('day', ui.day === formatDate(new Date()) ? t('Aujourd\'hui') : when(ui.day), views.onDay(tasks, ui.day), { empty: t('Rien de prévu.') }),
+    section('overdue', t('En retard'), view.overdue, { late: true }),
+    section('mine', t('Mes tâches'), view.tasks, { empty: t('Rien pour toi. Profites-en.') }),
+    section('appointments', t('Rendez-vous'), view.appointments),
+    section('unassigned', t('Non assigné'), view.unassigned),
     // Une tâche cochée reste à l'écran (sauf si le jour affiché la montre déjà).
-    section('done', 'Faites aujourd\'hui', view.done.filter((t) => !t['Échéance'].startsWith(ui.day))),
+    section('done', t('Faites aujourd\'hui'), view.done.filter((task) => !task['Échéance'].startsWith(ui.day))),
   ];
 }
 
 function renderAll() {
-  const people = [...new Set([...choices['Assigné à'], ...tasks.map((t) => t['Assigné à']).filter(Boolean)])]; // anciens membres compris
+  const people = [...new Set([...choices['Assigné à'], ...tasks.map((task) => task['Assigné à']).filter(Boolean)])]; // anciens membres compris
   const list = views.sort(views.filter(tasks, ui), ui.sort);
   const change = (key, value) => { ui[key] = value; ui.pages = {}; render(); };
-  const sorts = { due: 'Échéance', priority: 'Priorité', person: 'Personne', category: 'Catégorie' };
+  const sorts = { due: t('Échéance'), priority: t('Priorité'), person: t('Personne'), category: t('Catégorie') };
   return [
     h('div', { className: 'filters' },
-      h('label', {}, 'Personne', h('select', { onchange: (e) => change('person', e.target.value) }, option('', 'Tous', !ui.person), people.map((p) => option(p, p, p === ui.person)))),
-      h('label', {}, 'Trier par', h('select', { onchange: (e) => change('sort', e.target.value) }, Object.entries(sorts).map(([v, l]) => option(v, l, v === ui.sort)))),
-      h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: ui.showDone, onchange: (e) => change('showDone', e.target.checked) }), 'Terminées')),
-    section('allTasks', 'Tâches', list.filter((t) => t['Type'] !== 'Rendez-vous'), { empty: 'Aucune tâche.' }),
-    section('allAppointments', 'Rendez-vous', list.filter((t) => t['Type'] === 'Rendez-vous'), { empty: 'Aucun rendez-vous.' }),
+      h('label', {}, t('Personne'), h('select', { onchange: (e) => change('person', e.target.value) }, option('', t('Tous'), !ui.person), people.map((p) => option(p, label('Assigné à', p), p === ui.person)))),
+      h('label', {}, t('Trier par'), h('select', { onchange: (e) => change('sort', e.target.value) }, Object.entries(sorts).map(([v, l]) => option(v, l, v === ui.sort)))),
+      h('label', { className: 'inline' }, h('input', { type: 'checkbox', checked: ui.showDone, onchange: (e) => change('showDone', e.target.checked) }), t('Terminées'))),
+    section('allTasks', t('Tâches'), list.filter((task) => task['Type'] !== 'Rendez-vous'), { empty: t('Aucune tâche.') }),
+    section('allAppointments', t('Rendez-vous'), list.filter((task) => task['Type'] === 'Rendez-vous'), { empty: t('Aucun rendez-vous.') }),
   ];
 }
 
 function renderSearch() {
   const results = h('div', {});
-  const fill = () => results.replaceChildren(...[section('search', 'Résultats', views.search(tasks, ui.query), { empty: ui.query ? 'Rien trouvé.' : 'Écris un mot.' })]);
+  const fill = () => results.replaceChildren(...[section('search', t('Résultats'), views.search(tasks, ui.query), { empty: ui.query ? t('Rien trouvé.') : t('Écris un mot.') })]);
   fill();
-  return [h('input', { type: 'search', id: 'query', placeholder: 'Chercher…', 'aria-label': 'Chercher', value: ui.query, oninput: (e) => { ui.query = e.target.value; ui.pages.search = 1; fill(); } }), results];
+  return [h('input', { type: 'search', id: 'query', placeholder: t('Chercher…'), 'aria-label': t('Chercher'), value: ui.query, oninput: (e) => { ui.query = e.target.value; ui.pages.search = 1; fill(); } }), results];
 }
 
 function syncBanner() {
   if (demo) return null;
-  const count = waiting ? `${waiting} changement${waiting > 1 ? 's' : ''} en attente d'envoi.` : '';
+  const count = !waiting ? '' : waiting > 1 ? t('{waiting} changements en attente d\'envoi.', { waiting }) : t('{waiting} changement en attente d\'envoi.', { waiting });
   if (!signedIn()) {
     if (navigator.onLine) google_.preload().catch(() => {});
-    return h('p', { className: 'banner' }, `Ta connexion Google a expiré. ${count} `,
-      h('button', { type: 'button', className: 'link', id: 'signin', onclick: (e) => busy(e.currentTarget, reconnect) }, 'Reconnecter'));
+    return h('p', { className: 'banner' }, `${t('Ta connexion Google a expiré.')} ${count} `,
+      h('button', { type: 'button', className: 'link', id: 'signin', onclick: (e) => busy(e.currentTarget, reconnect) }, t('Reconnecter')));
   }
-  if (unreachable || !navigator.onLine) return h('p', { className: 'banner' }, `Hors ligne. Continue : tout partira au retour du réseau. ${count}`);
+  if (unreachable || !navigator.onLine) return h('p', { className: 'banner' }, `${t('Hors ligne. Continue : tout partira au retour du réseau.')} ${count}`);
   return count && h('p', { className: 'banner' }, count);
 }
 
@@ -517,8 +536,8 @@ function render() {
   painted = stamp();
   const content = { home: renderHome, all: renderAll, search: renderSearch }[ui.tab]();
   main.replaceChildren(...[
-    demo && h('p', { className: 'banner' }, 'Mode démo : données fictives, rien n\'est envoyé à Google.'),
-    readOnly && h('p', { className: 'banner' }, 'Lecture seule : cette feuille t\'est partagée sans droit de modification.'),
+    demo && h('p', { className: 'banner' }, t('Mode démo : données fictives, rien n\'est envoyé à Google.')),
+    readOnly && h('p', { className: 'banner' }, t('Lecture seule : cette feuille t\'est partagée sans droit de modification.')),
     syncBanner(),
     ...content,
   ].filter(Boolean));
@@ -548,16 +567,18 @@ function showWelcome(message) {
   if (configured) google_.preload().catch((e) => toast(e.message));
   screen(
     h('h1', {}, 'ConsiderTaskDone'),
-    h('p', {}, 'Tes tâches dans ta propre feuille Google. Partage la feuille pour la partager avec d\'autres.'),
+    h('p', {}, t('Tes tâches dans ta propre feuille Google. Partage la feuille pour la partager avec d\'autres.')),
     message && h('p', { className: 'banner' }, message),
     configured
       ? h('button', { type: 'button', className: 'primary', id: 'signin', onclick: (e) => busy(e.currentTarget, async () => {
         session = await google_.signIn(config.clientId);
         store.set('session', session);
         await start();
-      }) }, 'Se connecter avec Google')
-      : h('p', { className: 'banner' }, 'La connexion Google n\'est pas encore configurée (voir le README, étapes 1 et 2).'),
-    h('a', { href: '?demo', className: 'ghost button' }, 'Essayer la démo'));
+      }) }, t('Se connecter avec Google'))
+      : h('p', { className: 'banner' }, t('La connexion Google n\'est pas encore configurée (voir le README, étapes 1 et 2).')),
+    h('a', { href: '?demo', className: 'ghost button' }, t('Essayer la démo')),
+    // Écrit dans l'autre langue : on doit pouvoir le lire même sans comprendre celle de l'écran.
+    h('button', { type: 'button', className: 'link', id: 'lang', onclick: () => switchLanguage(getLang() === 'en' ? 'fr' : 'en') }, getLang() === 'en' ? 'Français' : 'English'));
 }
 
 function remember(entry) {
@@ -570,20 +591,20 @@ function showBoards() {
   const known = store.get(userKey('boards'), []);
   if (!signedIn()) google_.preload().catch(() => {});
   screen(
-    h('h1', {}, 'Choisir un tableau'),
-    h('p', {}, `Connecté : ${session.email}`),
-    !signedIn() && h('button', { type: 'button', className: 'primary', id: 'signin', onclick: (e) => busy(e.currentTarget, reconnect) }, 'Reconnecter'),
+    h('h1', {}, t('Choisir un tableau')),
+    h('p', {}, t('Connecté : {email}', { email: session.email })),
+    !signedIn() && h('button', { type: 'button', className: 'primary', id: 'signin', onclick: (e) => busy(e.currentTarget, reconnect) }, t('Reconnecter')),
     ...known.map((b) => h('button', { type: 'button', className: 'ghost', onclick: (e) => busy(e.currentTarget, () => openBoard(b.id)) }, b.title)),
     h('button', { type: 'button', className: 'primary', id: 'create', onclick: (e) => busy(e.currentTarget, async () => {
-      const t = templateSheets(session.name || 'Moi');
-      const id = await api.create('ConsiderTaskDone', { [TASKS_TAB]: t.tasks, [SCHEMA_TAB]: t.schema });
+      const sheets = templateSheets(session.name || t('Moi'));
+      const id = await api.create('ConsiderTaskDone', { [TASKS_TAB]: sheets.tasks, [SCHEMA_TAB]: sheets.schema }, getLang());
       await openBoard(id);
-    }) }, 'Créer mon tableau'),
+    }) }, t('Créer mon tableau')),
     h('button', { type: 'button', className: 'ghost', id: 'pick', onclick: (e) => busy(e.currentTarget, async () => {
       const chosen = inApp() ? await chooseSheet() : await google_.pickSheet(config, token());
       if (chosen) await openBoard(chosen.id);
-    }) }, 'Choisir une feuille (la mienne ou partagée)'),
-    h('button', { type: 'button', className: 'link', onclick: signOut }, 'Se déconnecter'));
+    }) }, t('Choisir une feuille (la mienne ou partagée)')),
+    h('button', { type: 'button', className: 'link', onclick: signOut }, t('Se déconnecter')));
 }
 
 // Sans le sélecteur web de Google : la liste des feuilles que l'appli peut voir.
@@ -592,10 +613,10 @@ async function chooseSheet() {
   return new Promise((resolve) => {
     const answer = (sheet) => { resolve(sheet); closeDialog(); };
     openDialog(h('div', {},
-      h('h2', {}, 'Choisir une feuille'),
-      !sheets.length && h('p', {}, 'Aucune feuille pour l\'instant. Ouvre-la une première fois sur le site, ou crée ton tableau ici.'),
+      h('h2', {}, t('Choisir une feuille')),
+      !sheets.length && h('p', {}, t('Aucune feuille pour l\'instant. Ouvre-la une première fois sur le site, ou crée ton tableau ici.')),
       ...sheets.map((sheet) => h('button', { type: 'button', className: 'ghost', onclick: () => answer(sheet) }, sheet.title)),
-      h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: () => answer(null) }, 'Fermer'))));
+      h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: () => answer(null) }, t('Fermer')))));
     dialog.addEventListener('close', () => resolve(null), { once: true });
   });
 }
@@ -604,11 +625,11 @@ function confirmLoss(count) {
   return new Promise((resolve) => {
     const answer = (yes) => { resolve(yes); closeDialog(); };
     openDialog(h('div', {},
-      h('h2', {}, 'Se déconnecter ?'),
-      h('p', {}, `${count > 1 ? `${count} changements ne sont` : 'Un changement n\'est'} pas encore envoyé${count > 1 ? 's' : ''} à Google et sera perdu.`),
+      h('h2', {}, t('Se déconnecter ?')),
+      h('p', {}, count > 1 ? t('{count} changements ne sont pas encore envoyés à Google et seront perdus.', { count }) : t('Un changement n\'est pas encore envoyé à Google et sera perdu.')),
       h('div', { className: 'actions' },
-        h('button', { type: 'button', className: 'ghost', onclick: () => answer(false) }, 'Annuler'),
-        h('button', { type: 'button', className: 'ghost danger', onclick: () => answer(true) }, 'Se déconnecter quand même'))));
+        h('button', { type: 'button', className: 'ghost', onclick: () => answer(false) }, t('Annuler')),
+        h('button', { type: 'button', className: 'ghost danger', onclick: () => answer(true) }, t('Se déconnecter quand même')))));
     dialog.addEventListener('close', () => resolve(false), { once: true });
   });
 }
@@ -626,15 +647,17 @@ async function signOut() {
   showWelcome();
 }
 
+const OTHER = '\u0000autre'; // ne peut pas être le nom d'un membre
+
 function askIdentity(names) {
   return new Promise((resolve) => {
-    const known = select('known', [...names, 'Autre nom'], names[0]);
-    const other = h('input', { name: 'other', value: session?.name ?? '', 'aria-label': 'Ton nom' });
+    const known = select('known', [...names, OTHER], names[0], {}, (name) => (name === OTHER ? t('Autre nom') : name));
+    const other = h('input', { name: 'other', value: session?.name ?? '', 'aria-label': t('Ton nom') });
     screen(
-      h('h1', {}, 'Dans cette feuille, qui es-tu ?'),
-      h('p', {}, 'Ce nom apparaît dans « Créé par » et sert à trouver tes tâches.'),
-      known, h('label', {}, 'Si tu choisis « Autre nom »', other),
-      h('button', { type: 'button', className: 'primary', id: 'identity', onclick: () => resolve(known.value === 'Autre nom' ? other.value.trim() || 'Moi' : known.value) }, 'Continuer'));
+      h('h1', {}, t('Dans cette feuille, qui es-tu ?')),
+      h('p', {}, t('Ce nom apparaît dans « Créé par » et sert à trouver tes tâches.')),
+      known, h('label', {}, t('Si tu choisis « Autre nom »'), other),
+      h('button', { type: 'button', className: 'primary', id: 'identity', onclick: () => resolve(known.value === OTHER ? other.value.trim() || t('Moi') : known.value) }, t('Continuer')));
   });
 }
 
@@ -716,25 +739,28 @@ async function openBoard(id) {
 }
 
 function openSettings() {
-  const key = h('input', { type: 'password', value: store.get(userKey('key'), ''), placeholder: 'Colle ta clé ici', autocomplete: 'off', id: 'key' });
+  const key = h('input', { type: 'password', value: store.get(userKey('key'), ''), placeholder: t('Colle ta clé ici'), autocomplete: 'off', id: 'key' });
   openDialog(h('div', {},
-    h('h2', {}, 'Réglages'),
-    h('label', {}, h('span', {}, 'Clé Gemini (gratuite)'), key),
-    h('p', { className: 'hint' }, 'Gardée dans ce navigateur seulement. ',
-      h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, 'Obtenir une clé')),
-    h('button', { type: 'button', className: 'ghost', onclick: () => openMembers() }, '👥 Membres'),
+    h('h2', {}, t('Réglages')),
+    h('label', {}, h('span', {}, 'Langue / Language'),
+      h('select', { id: 'language', onchange: (e) => switchLanguage(e.target.value) },
+        option('fr', 'Français', getLang() === 'fr'), option('en', 'English', getLang() === 'en'))),
+    h('label', {}, h('span', {}, t('Clé Gemini (gratuite)')), key),
+    h('p', { className: 'hint' }, t('Gardée dans ce navigateur seulement.'), ' ',
+      h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, t('Obtenir une clé'))),
+    h('button', { type: 'button', className: 'ghost', onclick: () => openMembers() }, t('👥 Membres')),
     !demo && h('div', { className: 'stack' },
-      h('p', {}, `${session.email} — tu es « ${me} »`),
+      h('p', {}, t('{email} — tu es « {me} »', { email: session.email, me })),
       ...agendaButtons(),
-      h('a', { className: 'ghost button', href: `https://docs.google.com/spreadsheets/d/${board.id}/edit`, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir la feuille Google (pour la partager)'),
-      h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); store.set(userKey('active'), null); showBoards(); } }, 'Changer de tableau'),
-      h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); changeIdentity(); } }, 'Changer qui je suis'),
-      h('button', { type: 'button', className: 'ghost', onclick: signOut }, 'Se déconnecter')),
+      h('a', { className: 'ghost button', href: `https://docs.google.com/spreadsheets/d/${board.id}/edit`, target: '_blank', rel: 'noopener noreferrer' }, t('Ouvrir la feuille Google (pour la partager)')),
+      h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); store.set(userKey('active'), null); showBoards(); } }, t('Changer de tableau')),
+      h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); changeIdentity(); } }, t('Changer qui je suis')),
+      h('button', { type: 'button', className: 'ghost', onclick: signOut }, t('Se déconnecter'))),
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', id: 'savekey', onclick: () => {
       store.set(userKey('key'), key.value.trim() || null);
       closeDialog();
-      toast('Réglages enregistrés');
-    } }, 'Enregistrer'))));
+      toast(t('Réglages enregistrés'));
+    } }, t('Enregistrer')))));
 }
 
 // Sans réseau, le nom d'avant est remis : le tableau doit rester lisible.
@@ -772,7 +798,7 @@ async function start() {
   }
   if (!session) return showWelcome('');
   api = googleApi();
-  const expired = 'Ta connexion a expiré. Reconnecte-toi.';
+  const expired = t('Ta connexion a expiré. Reconnecte-toi.');
   const active = store.get(userKey('active'));
   if (!active) return signedIn() ? showBoards() : showWelcome(expired);
   try {
@@ -790,5 +816,6 @@ addEventListener('offline', () => render());
 setInterval(() => { if (waiting && navigator.onLine && signedIn() && !dialog.open && !document.hidden) refresh({ quiet: true }); }, 30e3);
 if (!inApp()) navigator.serviceWorker?.register('sw.js').catch(() => {}); // l'appli a déjà ses fichiers
 
+translatePage();
 applyTheme();
 start();

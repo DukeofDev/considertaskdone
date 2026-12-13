@@ -5,6 +5,7 @@
 // (colonne W). Une retouche faite à la main dans Google Sheets ne signe pas : un changement en
 // attente passe alors par-dessus.
 import { formatDateTime } from './dates.js';
+import { t } from './i18n.js';
 
 // Réseau coupé, connexion expirée ou Google débordé : on réessaie. Tout le reste est un refus définitif.
 export const retryable = (e) => e instanceof TypeError || [401, 408, 429].includes(e.status) || e.status >= 500;
@@ -133,12 +134,12 @@ export function createLocal({ remote, db, key, email, now = () => new Date(), on
         if (retryable(error)) return;
         await mutate((s) => { s.queue = without(s.queue, op); });
         if (waiting.has(op.key)) outcomes.set(op.key, { error });
-        else onNotice(`Changement non enregistré (« ${title} ») : ${error.message}`);
+        else onNotice(t('Changement non enregistré (« {title} ») : {reason}', { title, reason: error.message }));
         continue;
       }
       await mutate((s) => settle(s, op, result));
       if (waiting.has(op.key)) outcomes.set(op.key, { result });
-      if (result.conflict) onNotice(`Changement ignoré : « ${title} » a été modifiée plus récemment (${result.conflict}).`);
+      if (result.conflict) onNotice(t('Changement ignoré : « {title} » a été modifiée plus récemment ({by}).', { title, by: result.conflict }));
     }
   });
 
@@ -210,7 +211,7 @@ export function createLocal({ remote, db, key, email, now = () => new Date(), on
     // Un renommage touche plusieurs lignes : seulement en ligne et file vide.
     async saveMember(change) {
       await sync();
-      if (await pending()) throw new Error('Des changements attendent d\'être envoyés. Réessaie une fois le réseau revenu.');
+      if (await pending()) throw new Error(t('Des changements attendent d\'être envoyés. Réessaie une fois le réseau revenu.'));
       const names = await remote.saveMember(change);
       await load().catch(() => {});
       return names;

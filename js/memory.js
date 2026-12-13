@@ -1,4 +1,6 @@
 // Feuille en mémoire, même interface que sheets.js : mode démo et tests.
+import { t } from './i18n.js';
+
 const parse = (range) => {
   const [, tab, from, to] = /^'?(.*?)'?!([A-Z]+\d*)(?::([A-Z]+\d*))?$/.exec(range);
   const cell = (ref) => {
@@ -51,7 +53,7 @@ export function memoryApi(data) {
       return id;
     },
     async info() {
-      return { title: 'Tableau de démonstration', canEdit: true };
+      return { title: t('Tableau de démonstration'), canEdit: true };
     },
   };
 }

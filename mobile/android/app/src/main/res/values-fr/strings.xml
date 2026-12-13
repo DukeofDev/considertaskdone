@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="reminder_channel">Rappels de tâches</string>
+    <string name="sign_in_cancelled">Connexion annulée (code %1$d)</string>
+    <string name="sign_in_no_detail">%1$s, sans détail</string>
+    <string name="sign_in_status">%1$s, statut Google %2$d : %3$s</string>
+</resources>

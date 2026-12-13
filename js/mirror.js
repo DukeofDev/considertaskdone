@@ -1,10 +1,11 @@
 // Miroir Google Agenda : sens unique feuille → agenda. La feuille gagne toujours.
 // Chaque personne reflète SES tâches ouvertes et datées dans son agenda « ConsiderTaskDone ».
 import { isOpen } from './actions.js';
+import { t } from './i18n.js';
 
 export const MARKER = '[considertaskdone-miroir]';
-const CALENDAR = { summary: 'ConsiderTaskDone', description: `Miroir de ConsiderTaskDone. Ne pas renommer ce repère : ${MARKER}` };
-const NOTICE = 'Géré par l\'appli — pour modifier, ouvre la tâche dans l\'appli ; les changements faits ici seront remplacés.';
+const calendar = () => ({ summary: 'ConsiderTaskDone', description: t('Miroir de ConsiderTaskDone. Ne pas renommer ce repère : {marker}', { marker: MARKER }) });
+const notice = () => t('Géré par l\'appli — pour modifier, ouvre la tâche dans l\'appli ; les changements faits ici seront remplacés.');
 const UNITS = { sem: 10080, jou: 1440, h: 60, min: 1 };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -36,7 +37,7 @@ export function desiredEvents(tasks, { me, board, timeZone }) {
     const end = new Date(start.getTime() + (Number(task['Durée estimée (min)']) || 30) * 60000);
     return [{
       summary: task['Tâche'],
-      description: [task['Description'], NOTICE].filter(Boolean).join('\n\n'),
+      description: [task['Description'], notice()].filter(Boolean).join('\n\n'),
       location: task['Lieu'],
       start: { dateTime: local(start), timeZone },
       end: { dateTime: local(end), timeZone },
@@ -86,7 +87,7 @@ export async function reconcile(api, calendarId, board, desired) {
 // L'agenda se retrouve par son repère : un autre appareil du même compte réutilise le même.
 export async function syncMirror(api, { tasks, me, board, timeZone }) {
   const found = (await api.listCalendars()).find((c) => c.description?.includes(MARKER));
-  const calendarId = found?.id ?? (await api.createCalendar({ ...CALENDAR, timeZone })).id;
+  const calendarId = found?.id ?? (await api.createCalendar({ ...calendar(), timeZone })).id;
   const desired = desiredEvents(tasks, { me, board, timeZone });
   const silent = desired.filter((e) => !e.reminders.overrides.length).length;
   return { calendarId, total: desired.length, silent, ...await reconcile(api, calendarId, board, desired) };
@@ -103,7 +104,7 @@ export function calendarApi(token, fetchFn = (...a) => fetch(...a)) {
     if (response.status === 204) return {};
     const json = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw Object.assign(new Error(json.error?.message ?? `Erreur Google ${response.status}`), { status: response.status });
+      throw Object.assign(new Error(json.error?.message ?? t('Erreur Google {status}', { status: response.status })), { status: response.status });
     }
     return json;
   }

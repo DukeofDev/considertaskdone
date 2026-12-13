@@ -54,16 +54,16 @@ public class GoogleAuthPlugin extends Plugin {
         pending = null;
         if (call == null) return;
         // Même en cas d'annulation, Google joint souvent la vraie cause au résultat.
-        String cancelled = "Connexion annulée (code " + activityResult.getResultCode() + ")";
+        String cancelled = getContext().getString(R.string.sign_in_cancelled, activityResult.getResultCode());
         if (activityResult.getData() == null) {
-            call.reject(cancelled + ", sans détail");
+            call.reject(getContext().getString(R.string.sign_in_no_detail, cancelled));
             return;
         }
         try {
             done(call, Identity.getAuthorizationClient(getActivity())
                 .getAuthorizationResultFromIntent(activityResult.getData()));
         } catch (ApiException e) {
-            call.reject(cancelled + ", statut Google " + e.getStatusCode() + " : " + e.getMessage());
+            call.reject(getContext().getString(R.string.sign_in_status, cancelled, e.getStatusCode(), e.getMessage()));
         }
     }
 

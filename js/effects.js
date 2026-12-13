@@ -1,4 +1,6 @@
 // Célébrations discrètes : confettis, sons, vibration.
+import { t } from './i18n.js';
+
 let audio;
 // Petites clochettes : attaque douce, longue résonance, un soupçon d'octave.
 function notes(frequencies, volume) {
@@ -22,7 +24,7 @@ function notes(frequencies, volume) {
   } catch { /* pas de son : tant pis */ }
 }
 
-const CHEERS = ['Bravo !', 'Une de moins !', 'Bien joué !', 'Ça avance !', 'Super !'];
+export const CHEERS = ['Bravo !', 'Une de moins !', 'Bien joué !', 'Ça avance !', 'Super !'];
 
 export function celebrate() {
   notes([659.25, 830.61, 987.77], 0.09);
@@ -38,7 +40,7 @@ export function celebrate() {
       setTimeout(() => bit.remove(), 1800);
     }
   }
-  return CHEERS[Math.floor(Math.random() * CHEERS.length)];
+  return t(CHEERS[Math.floor(Math.random() * CHEERS.length)]);
 }
 
 export function softly() {

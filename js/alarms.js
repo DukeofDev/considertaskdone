@@ -1,6 +1,7 @@
 // Alarmes de l'appli Android : chaque appareil sonne pour les tâches assignées au compte connecté. Aucun serveur.
 import { isOpen } from './actions.js';
 import { dueDate, reminders } from './mirror.js';
+import { t, locale } from './i18n.js';
 
 const APP = 'considertaskdone';
 const MAX = 200; // Android plafonne les alarmes en attente : on garde les plus proches.
@@ -12,7 +13,7 @@ function alarmId(text) {
   return (hash >>> 1) || 1;
 }
 
-const when = (date) => date.toLocaleString('fr-CA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (date) => date.toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 export function desiredAlarms(tasks, { me, board, now = new Date() }) {
   return tasks.flatMap((task) => {
@@ -25,7 +26,7 @@ export function desiredAlarms(tasks, { me, board, now = new Date() }) {
     .slice(0, MAX)
     .map(({ task, due, at }) => {
       const title = task['Tâche'];
-      const body = `Prévue : ${when(due)}`;
+      const body = t('Prévue : {date}', { date: when(due) });
       return {
         id: alarmId([board, task['ID'], at.toISOString(), title, body].join('|')),
         channelId: 'envolee',

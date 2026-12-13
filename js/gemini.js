@@ -1,6 +1,7 @@
 // Compréhension d'une dictée : Gemini avec la clé personnelle du visiteur, sinon repli local.
 import { COLUMNS, UNASSIGNED, matchName } from './schema.js';
 import { parseDue, formatDate, formatDateTime, addDays } from './dates.js';
+import { t, getLang } from './i18n.js';
 
 export const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
@@ -51,7 +52,18 @@ function examples(members, choices, now) {
   const tomorrow = addDays(formatDate(now), 1);
   const has = (field, value) => (choices[field].includes(value) ? value : null);
   const who = members[0];
-  const list = [
+  const english = getLang() === 'en';
+  const list = english ? [
+    [`Dentist appointment${who ? ` for ${who}` : ''} tomorrow at 10am, high priority, remind me the day before`, {
+      'Tâche': `Dentist appointment${who ? ` for ${who}` : ''}`, 'Échéance': `${tomorrow} 10:00`, 'Priorité': has('Priorité', 'Haute'),
+      'Type': has('Type', 'Rendez-vous'), 'Catégorie': has('Catégorie', 'Santé'), 'Rappel ?': 'Oui',
+      'Fréquence du rappel': has('Fréquence du rappel', '1 jour avant'), 'Participants': who ?? null,
+    }],
+    [`${who ? `${who} has to take` : 'take'} out the bins tomorrow at 7pm, every week`, {
+      'Tâche': 'Take out the bins', 'Échéance': `${tomorrow} 19:00`, 'Assigné à': who ?? null,
+      'Récurrente ?': 'Oui', 'Fréquence': has('Fréquence', 'Hebdomadaire'), 'Catégorie': has('Catégorie', 'Maison'),
+    }],
+  ] : [
     [`RDV dentiste${who ? ` pour ${who}` : ''} demain 10h, priorité haute, rappelle-moi la veille`, {
       'Tâche': `Rendez-vous dentiste${who ? ` pour ${who}` : ''}`, 'Échéance': `${tomorrow} 10:00`, 'Priorité': has('Priorité', 'Haute'),
       'Type': has('Type', 'Rendez-vous'), 'Catégorie': has('Catégorie', 'Santé'), 'Rappel ?': 'Oui',
@@ -70,7 +82,11 @@ function prompt(text, choices, now) {
   const weekday = now.toLocaleDateString('fr-CA', { weekday: 'long' });
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const lists = [...LIST_FIELDS, 'Fréquence du rappel'].map((f) => `- ${f} : ${choices[f].join(' | ')}`).join('\n');
-  return `Tu remplis le formulaire d'une tâche à partir d'une phrase dictée en français du Québec.
+  const spoken = getLang() === 'en'
+    ? `The phrase is dictated in English. Write « Tâche », « Description » and « Lieu » in English. Field names and list values stay exactly as listed below, in French (Haute = high, Basse = low, Rendez-vous = appointment, Santé = health, Courses = groceries, Finances = bills, Hebdomadaire = weekly, « 1 jour avant » = the day before).`
+    : 'La phrase est dictée en français du Québec.';
+  return `Tu remplis le formulaire d'une tâche à partir d'une phrase dictée.
+${spoken}
 Nous sommes ${weekday}, ${formatDateTime(now)} (fuseau ${zone}).
 Membres : ${members.join(', ') || 'aucun'}
 
@@ -109,7 +125,7 @@ export async function interpret(text, { key, choices, now = new Date(), fetch: f
   const local = parseDue(text, now);
   const fallback = { 'Tâche': local.title, ...(local.due && { 'Échéance': local.due }) };
   const giveUp = (warning) => ({ source: 'local', fields: fallback, warning });
-  if (!key) return giveUp('Sans clé Gemini, seuls le titre et la date sont compris.');
+  if (!key) return giveUp(t('Sans clé Gemini, seuls le titre et la date sont compris.'));
 
   const body = JSON.stringify({
     contents: [{ parts: [{ text: prompt(text, choices, now) }] }],
@@ -136,7 +152,7 @@ export async function interpret(text, { key, choices, now = new Date(), fetch: f
       status = 0;
     }
   }
-  if ([400, 401, 403].includes(status)) return giveUp('Clé Gemini refusée : vérifie-la dans les réglages.');
-  if (status === 429) return giveUp('Limite gratuite de Gemini atteinte : réessaie plus tard.');
-  return giveUp('Gemini est injoignable : seuls le titre et la date sont compris.');
+  if ([400, 401, 403].includes(status)) return giveUp(t('Clé Gemini refusée : vérifie-la dans les réglages.'));
+  if (status === 429) return giveUp(t('Limite gratuite de Gemini atteinte : réessaie plus tard.'));
+  return giveUp(t('Gemini est injoignable : seuls le titre et la date sont compris.'));
 }

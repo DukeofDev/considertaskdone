@@ -25,9 +25,9 @@ SPEECH = """window.SpeechRecognition = window.webkitSpeechRecognition = class {
 def shot(page, name):
     if SHOTS: page.screenshot(path=str(SHOTS / f'{name}.png'))
 
-def new_page(browser, errors, dark=False, workers='block'):
+def new_page(browser, errors, dark=False, workers='block', lang='fr-CA'):
     # Le service worker est bloqué sauf pour son propre test : il contournerait le faux Google.
-    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark' if dark else 'light', locale='fr-CA', service_workers=workers)
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark' if dark else 'light', locale=lang, service_workers=workers)
     ctx.add_init_script(SPEECH)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -244,8 +244,8 @@ google.picker = { ViewId: { SPREADSHEETS: 's' }, Action: { PICKED: 'picked', CAN
     build() { return { setVisible: () => this.cb({ action: 'picked', docs: [{ id: window.__pick, name: 'partagée' }] }) }; } } };"""
 CONFIG = "export default { clientId: 'x.apps.googleusercontent.com', apiKey: 'cle-picker', appId: '123' };"
 
-def visitor(browser, errors, fake):
-    page = new_page(browser, errors)
+def visitor(browser, errors, fake, lang='fr-CA'):
+    page = new_page(browser, errors, lang=lang)
     page.route(re.compile(r'/js/config\.js$'), lambda r: r.fulfill(content_type='text/javascript', body=CONFIG))
     page.route('https://accounts.google.com/gsi/client', lambda r: r.fulfill(content_type='text/javascript', body=GSI))
     page.route('https://apis.google.com/js/api.js', lambda r: r.fulfill(content_type='text/javascript', body=PICKER))
@@ -661,6 +661,95 @@ def barres_systeme(browser, errors):
     shot(page, 'barres-systeme')
     print('OK  barres d\'Android : en-tête, onglets et bouton hors des barres système')
 
+# Tout ce qu'on peut lire à l'écran, y compris les noms lus par les lecteurs d'écran.
+TEXTS = """() => [document.body.innerText,
+  ...[...document.querySelectorAll('[aria-label],[placeholder]')].flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('placeholder')]),
+  ...[...document.querySelectorAll('option, dialog[open] *')].map((e) => (e.children.length ? '' : e.textContent))].join('\\n')"""
+FRENCH = re.compile(r"[éèêàçùîôâ]|\b(Ajouter|Fermer|Modifier|Supprimer|Toutes|Tous|Accueil|Recherche|Membres|Personne|Terminé|Aucune?|Rien|Demain|Fait|Oui|Non|Maison|Haute|Moyenne|Basse|Courses)\b")
+
+def only_english(page, where):
+    text = page.evaluate(TEXTS).replace('Langue / Language', '').replace('Français', '')
+    found = [line for line in text.split('\n') if FRENCH.search(line)]
+    assert not found, (where, sorted(set(found)))
+
+def english(browser, errors):
+    page = new_page(browser, errors, lang='en-US')
+    page.goto(URL + '?demo')
+    expect(card(page, 'overdue', 'library')).to_be_visible()
+    only_english(page, 'home')
+    shot(page, 'english-home')
+    swipe(page, card(page, 'mine', 'Swipe me'), -160)
+    expect(page.locator('#toast button')).to_have_text('Undo')
+    only_english(page, 'toast')
+
+    page.locator('#add').click()
+    page.evaluate("window.__said = 'call the garage tomorrow at 10am'")
+    page.locator('.mic').click()
+    expect(page.locator('input[name="Tâche"]')).to_have_value('call the garage')
+    expect(page.locator('input[name="time"]')).to_have_value('10:00')
+    only_english(page, 'form')
+    shot(page, 'english-form')
+    page.locator('input[name="Lieu"]').evaluate("el => el.closest('details').open = true")
+    page.locator('input[name="Lieu"]').fill('Home')
+    page.get_by_role('button', name='Add', exact=True).click()
+    expect(card(page, 'mine', 'call the garage')).to_contain_text('Home')
+
+    front = card(page, 'mine', 'garage').locator('.front')
+    front.evaluate("el => el.scrollIntoView({block: 'center'})")
+    box = front.bounding_box()
+    page.mouse.move(box['x'] + 100, box['y'] + 20); page.mouse.down(); page.wait_for_timeout(700); page.mouse.up()
+    expect(page.locator('dialog dt')).to_have_count(21)
+    only_english(page, 'detail')
+    page.get_by_role('button', name='Edit').click()
+    expect(page.locator('input[name="Lieu"]')).to_have_value('Home')
+    page.locator('select[name="Priorité"]').select_option(label='High')
+    page.get_by_role('button', name='Save').click()
+    expect(card(page, 'mine', 'garage')).to_contain_text('High')
+
+    page.locator('[data-tab="all"]').click()
+    only_english(page, 'all')
+    page.locator('[data-tab="search"]').click()
+    page.locator('#query').fill('health')
+    expect(page.locator('[data-section="search"] .card')).to_have_count(1)
+    only_english(page, 'search')
+    page.locator('[data-tab="home"]').click()
+
+    page.locator('#settings').click()
+    only_english(page, 'settings')
+    page.locator('#dialog').get_by_role('button', name='👥 Members').click()
+    only_english(page, 'members')
+    page.get_by_role('button', name='Finished').click()
+    page.locator('#language').select_option('fr')              # le choix survit au rechargement
+    expect(card(page, 'overdue', 'bibliothèque')).to_be_visible()
+    page.reload()
+    expect(page.locator('[data-tab="home"]')).to_have_text('Accueil')
+
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake, lang='en-US')
+    only_english(page, 'welcome')
+    shot(page, 'english-welcome')
+    page.locator('#signin').click()
+    only_english(page, 'boards')
+    page.locator('#create').click()
+    opened(page)
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill('Call the garage')
+    page.get_by_role('button', name='Add', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text('Added: T-001')
+    page.locator('#dialog').get_by_role('button', name='Later').click()  if page.locator('#authorize').count() else None
+    tabs = fake.sheets['feuille1']['tabs']
+    assert list(tabs) == ['Tasks', 'Schema'], list(tabs)
+    assert tabs['Tasks'][0][:6] == ['ID', 'Task', 'Description', 'Assigned to', 'Due', 'Status'], tabs['Tasks'][0]
+    assert tabs['Tasks'][1][5] == 'To do', tabs['Tasks'][1]
+    page.reload()                                             # relue : la langue de la feuille est reconnue
+    expect(card(page, 'mine', 'Call the garage')).to_be_visible()
+    only_english(page, 'google board')
+
+    page = visitor(browser, errors, FakeGoogle(), lang='en-US')
+    page.locator('#lang').click()                             # depuis l'accueil, sans passer par les réglages
+    expect(page.locator('#signin')).to_have_text('Se connecter avec Google')
+    print('OK  anglais : interface, dictée, feuille anglaise, choix de la langue')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
@@ -676,6 +765,7 @@ with sync_playwright() as p:
     alarmes(browser, errors)
     appli_android(browser, errors)
     barres_systeme(browser, errors)
+    english(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.

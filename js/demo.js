@@ -1,5 +1,6 @@
 // Données fictives du mode démo (rien n'est envoyé à Google).
 import { memoryApi } from './memory.js';
+import { t } from './i18n.js';
 import { templateSheets, rowToTask, taskToRow } from './schema.js';
 import { formatDate, formatDateTime, addDays } from './dates.js';
 
@@ -16,11 +17,11 @@ export function demoApi(now = new Date()) {
       'Récurrente ?': 'Non', 'Rappel ?': 'Non', 'Assigné à': DEMO_ME, 'Créé par': DEMO_ME, 'Date de création': formatDateTime(now), ...fields,
     }));
   };
-  add({ 'Tâche': 'Glisse-moi à gauche : c\'est fait !', 'Échéance': `${today} 23:59`, 'Catégorie': 'Maison' });
-  add({ 'Tâche': 'Rapporter les livres à la bibliothèque', 'Échéance': `${addDays(today, -1)} 17:00` });
-  add({ 'Tâche': 'Sortir les bacs', 'Assigné à': 'Non assigné', 'Échéance': `${addDays(today, 1)} 19:00` });
-  add({ 'Tâche': 'Dentiste', 'Type': 'Rendez-vous', 'Échéance': `${addDays(today, 2)} 14:00`, 'Lieu': 'Clinique du village', 'Catégorie': 'Santé', 'Priorité': 'Haute' });
-  add({ 'Tâche': 'Préparer la liste d\'épicerie', 'Assigné à': 'Sam', 'Échéance': `${today} 18:00`, 'Catégorie': 'Courses' });
-  add({ 'Tâche': 'Arroser les plantes', 'Échéance': `${today} 23:59`, 'Récurrente ?': 'Oui', 'Fréquence': 'Hebdomadaire' });
+  add({ 'Tâche': t('Glisse-moi à gauche : c\'est fait !'), 'Échéance': `${today} 23:59`, 'Catégorie': 'Maison' });
+  add({ 'Tâche': t('Rapporter les livres à la bibliothèque'), 'Échéance': `${addDays(today, -1)} 17:00` });
+  add({ 'Tâche': t('Sortir les bacs'), 'Assigné à': 'Non assigné', 'Échéance': `${addDays(today, 1)} 19:00` });
+  add({ 'Tâche': t('Dentiste'), 'Type': 'Rendez-vous', 'Échéance': `${addDays(today, 2)} 14:00`, 'Lieu': t('Clinique du village'), 'Catégorie': 'Santé', 'Priorité': 'Haute' });
+  add({ 'Tâche': t('Préparer la liste d\'épicerie'), 'Assigné à': 'Sam', 'Échéance': `${today} 18:00`, 'Catégorie': 'Courses' });
+  add({ 'Tâche': t('Arroser les plantes'), 'Échéance': `${today} 23:59`, 'Récurrente ?': 'Oui', 'Fréquence': 'Hebdomadaire' });
   return memoryApi({ demo: { 'Tâches': sheets.tasks, 'Schéma': sheets.schema } });
 }

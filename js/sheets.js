@@ -1,4 +1,6 @@
 // Google Sheets en direct, avec le jeton du visiteur : Google applique les droits de partage.
+import { t } from './i18n.js';
+
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 
 export function sheetsApi(token, fetchFn = (...a) => fetch(...a)) {
@@ -10,7 +12,7 @@ export function sheetsApi(token, fetchFn = (...a) => fetch(...a)) {
     });
     const json = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw Object.assign(new Error(json.error?.message ?? `Erreur Google ${response.status}`), { status: response.status });
+      throw Object.assign(new Error(json.error?.message ?? t('Erreur Google {status}', { status: response.status })), { status: response.status });
     }
     return json;
   }
@@ -47,9 +49,9 @@ export function sheetsApi(token, fetchFn = (...a) => fetch(...a)) {
       await call(`${SHEETS}/${id}:batchUpdate`, 'POST', { requests: [{ addSheet: { properties: { title } } }] });
       tabIds.clear();
     },
-    async create(title, tabs) {
+    async create(title, tabs, lang = 'fr') {
       const json = await call(SHEETS, 'POST', {
-        properties: { title, locale: 'fr_CA' },
+        properties: { title, locale: lang === 'en' ? 'en_CA' : 'fr_CA' },
         sheets: Object.keys(tabs).map((name) => ({ properties: { title: name, gridProperties: { frozenRowCount: 1 } } })),
       });
       await this.update(json.spreadsheetId, Object.entries(tabs).map(([name, rows]) => ({ range: `'${name}'!A1`, values: rows })));

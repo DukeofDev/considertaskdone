@@ -1,24 +1,24 @@
 // Carte d'une tâche : case à cocher, glissements et appui long.
 import { h } from './dom.js';
 import { swipeActions } from './actions.js';
+import { t, label, locale } from './i18n.js';
 
-const LABELS = { done: '✓ Fait', postpone: 'Demain →', claim: '✋ Je m\'en occupe', cancel: 'Supprimer' };
-const DAY = new Intl.DateTimeFormat('fr-CA', { weekday: 'short', day: 'numeric', month: 'short' });
+const gesture = (action) => ({ done: t('✓ Fait'), postpone: t('Demain →'), claim: t('✋ Je m\'en occupe'), cancel: t('Supprimer') })[action] ?? '';
 
 export function when(due) {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/.exec(due);
-  return m ? `${DAY.format(new Date(+m[1], +m[2] - 1, +m[3]))}${m[4] ? ` · ${m[4]}` : ''}` : due;
+  return m ? `${new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })}${m[4] ? ` · ${m[4]}` : ''}` : due;
 }
 
 export function card(task, { me, late, readOnly, onAction, onDetail }) {
   const actions = readOnly || task.pending ? { left: null, right: null } : swipeActions(task, me);
   const done = task['Statut'] === 'Fait';
-  const meta = [when(task['Échéance']), task['Assigné à'] !== me && task['Assigné à'], task['Lieu'], task['Priorité'] === 'Haute' && '❗ Haute'].filter(Boolean);
+  const meta = [when(task['Échéance']), task['Assigné à'] !== me && label('Assigné à', task['Assigné à']), label('Lieu', task['Lieu']), task['Priorité'] === 'Haute' && `❗ ${label('Priorité', 'Haute')}`].filter(Boolean);
 
   const check = h('input', {
     type: 'checkbox', className: 'check', checked: done,
     disabled: readOnly || task.pending || task['Statut'] === 'Annulé',
-    'aria-label': `Fait : ${task['Tâche']}`,
+    'aria-label': t('Fait : {title}', { title: task['Tâche'] }),
     onchange: () => {
       if (done) return onAction('reopen', task);
       check.disabled = true;
@@ -30,7 +30,7 @@ export function card(task, { me, late, readOnly, onAction, onDetail }) {
     check,
     h('div', { className: 'body' }, h('div', { className: 'title' }, task['Tâche']), meta.length > 0 && h('div', { className: 'meta' }, meta.join(' · '))));
   const behind = h('div', { className: 'behind', 'aria-hidden': 'true' },
-    h('span', {}, LABELS[actions.right] ?? ''), h('span', {}, LABELS[actions.left] ?? ''));
+    h('span', {}, gesture(actions.right)), h('span', {}, gesture(actions.left)));
   const el = h('article', { className: `card${late ? ' late' : ''}${done ? ' done' : ''}${task.pending ? ' pending' : ''}`, 'data-id': task['ID'] }, behind, front);
 
   let start = null, dx = 0, timer;

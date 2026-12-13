@@ -20,7 +20,7 @@ public class MainActivity extends BridgeActivity {
     // modifier le son d'un canal après sa création : changer d'identifiant au besoin.
     private void createReminderChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationChannel channel = new NotificationChannel("envolee", "Rappels de tâches", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel channel = new NotificationChannel("envolee", getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_HIGH);
         channel.setSound(Uri.parse("android.resource://" + getPackageName() + "/raw/envolee"), new AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)

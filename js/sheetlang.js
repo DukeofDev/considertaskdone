@@ -2,6 +2,7 @@
 // une feuille créée en anglais est traduite ici, à la lecture comme à l'écriture. Ce que la personne
 // a tapé elle-même (noms, catégories maison) passe tel quel.
 import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, UNASSIGNED } from './schema.js';
+import { t } from './i18n.js';
 
 const TABS = { [TASKS_TAB]: 'Tasks', [SCHEMA_TAB]: 'Schema' };
 
@@ -55,11 +56,15 @@ function dictionary(columns, values, units, ago, agoOut) {
     const field = line.field ?? 'Assigné à'; // écrite seule, la colonne F ne porte que la liste des personnes
     return field === REMINDER ? value(field, text) : items(text ?? '', (item) => value(field, item));
   };
-  return { cell };
+  return { cell, name, value };
 }
 
 const toEnglish = dictionary(HEADERS, VALUES, UNITS, 'avant', 'before');
 const toFrench = dictionary(invert(HEADERS), Object.fromEntries(Object.entries(VALUES).map(([k, v]) => [k, invert(v)])), invert(UNITS), 'before', 'avant');
+
+export const englishName = toEnglish.name;
+export const englishValue = toEnglish.value;
+export const frenchValue = toFrench.value;
 
 // « 'Tâches'!D5:F9 » → onglet, ligne et colonne de départ (à partir de 0), et le reste de la plage.
 function parse(range) {
@@ -88,7 +93,12 @@ export function sheetLanguage(api) {
         known.set(id, 'fr');
       } catch (error) {
         if (error.status !== 400) throw error;
-        await api.get(id, `'${TABS[TASKS_TAB]}'!A1`);
+        try {
+          await api.get(id, `'${TABS[TASKS_TAB]}'!A1`);
+        } catch (second) {
+          if (second.status !== 400) throw second;
+          throw Object.assign(new Error(t('Cette feuille n\'a pas les bonnes colonnes. Choisis une autre feuille ou crée un nouveau tableau.')), { status: 400 });
+        }
         known.set(id, 'en');
       }
     }
@@ -119,7 +129,7 @@ export function sheetLanguage(api) {
     async create(title, tabs, lang = 'fr') {
       const sheets = lang === 'fr' ? tabs
         : Object.fromEntries(Object.entries(tabs).map(([tab, rows]) => [TABS[tab] ?? tab, encodeRows(tab, rows, 0, 0)]));
-      const id = await api.create(title, sheets);
+      const id = await api.create(title, sheets, lang);
       known.set(id, lang);
       return id;
     },

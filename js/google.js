@@ -1,5 +1,7 @@
 // Connexion Google et sélecteur de fichiers. Permission demandée : drive.file,
 // c'est-à-dire uniquement les feuilles créées par l'outil ou choisies par la personne.
+import { t, getLang } from './i18n.js';
+
 const FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const SCOPES = `openid email profile ${FILE_SCOPE}`;
 // Demandées seulement quand la personne active les rappels par l'agenda.
@@ -12,7 +14,7 @@ function script(src) {
       const el = document.createElement('script');
       el.src = src;
       el.onload = resolve;
-      el.onerror = () => { loaded.delete(src); reject(new Error('Impossible de joindre Google. Vérifie ta connexion.')); };
+      el.onerror = () => { loaded.delete(src); reject(new Error(t('Impossible de joindre Google. Vérifie ta connexion.'))); };
       document.head.append(el);
     }));
   }
@@ -24,7 +26,7 @@ const nativeAuth = () => (globalThis.Capacitor?.isNativePlatform?.() ? globalThi
 
 async function identity(token) {
   const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${token}` } });
-  if (!info.ok) throw new Error('Google n\'a pas confirmé ton identité.');
+  if (!info.ok) throw new Error(t('Google n\'a pas confirmé ton identité.'));
   const { email, given_name: name = '' } = await info.json();
   return { email, name };
 }
@@ -44,12 +46,12 @@ export async function signIn(clientId, { calendar = false } = {}) {
       client_id: clientId,
       scope: calendar ? [SCOPES, ...CALENDAR_SCOPES].join(' ') : SCOPES,
       callback: (r) => (r.error ? reject(new Error(r.error_description ?? r.error)) : resolve(r)),
-      error_callback: () => reject(new Error('Connexion annulée ou fenêtre bloquée.')),
+      error_callback: () => reject(new Error(t('Connexion annulée ou fenêtre bloquée.'))),
     });
     client.requestAccessToken();
   });
   if (!google.accounts.oauth2.hasGrantedAllScopes(response, FILE_SCOPE)) {
-    throw new Error('Il faut cocher l\'accès aux fichiers Google Drive dans la fenêtre de connexion.');
+    throw new Error(t('Il faut cocher l\'accès aux fichiers Google Drive dans la fenêtre de connexion.'));
   }
   return {
     token: response.access_token, expires: Date.now() + (response.expires_in - 60) * 1000, ...await identity(response.access_token),
@@ -63,7 +65,7 @@ export async function listSheets(token) {
   const params = new URLSearchParams({ q, orderBy: 'modifiedTime desc', fields: 'files(id,name)', pageSize: '100' });
   const response = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`, { headers: { Authorization: `Bearer ${token}` } });
   const json = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(json.error?.message ?? `Erreur Google ${response.status}`);
+  if (!response.ok) throw new Error(json.error?.message ?? t('Erreur Google {status}', { status: response.status }));
   return json.files.map(({ id, name }) => ({ id, title: name }));
 }
 
@@ -76,9 +78,9 @@ export async function pickSheet({ apiKey, appId }, token) {
       .setDeveloperKey(apiKey)
       .setAppId(appId)
       .setOAuthToken(token)
-      .setLocale('fr')
-      .addView(view(true, 'Mes feuilles'))
-      .addView(view(false, 'Partagées avec moi'))
+      .setLocale(getLang())
+      .addView(view(true, t('Mes feuilles')))
+      .addView(view(false, t('Partagées avec moi')))
       .setCallback((data) => {
         if (data.action === google.picker.Action.PICKED) resolve({ id: data.docs[0].id, title: data.docs[0].name });
         if (data.action === google.picker.Action.CANCEL) resolve(null);
