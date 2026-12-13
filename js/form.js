@@ -63,12 +63,27 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
   };
 
   let mic = null;
-  if (Recognition) {
-    // Micro refusé : celui du clavier ne demande aucune permission au site.
-    const useKeyboard = () => {
-      status.textContent = [t('Touche le champ « Tâche », puis le micro de ton clavier.'), !editing && t('Ensuite, « Analyser le message ».')].filter(Boolean).join(' ');
-      title.focus();
-    };
+  // Micro refusé ou absent : celui du clavier ne demande aucune permission.
+  const useKeyboard = () => {
+    status.textContent = [t('Touche le champ « Tâche », puis le micro de ton clavier.'), !editing && t('Ensuite, « Analyser le message ».')].filter(Boolean).join(' ');
+    title.focus();
+  };
+  const micButton = (onclick) => h('button', { type: 'button', className: 'mic', 'aria-label': t('Dicter'), onclick }, '🎤');
+  // Appli Android : la dictée du téléphone, avec sa propre fenêtre.
+  const phone = globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.Plugins?.Dictation : null;
+  if (phone) {
+    mic = micButton(async () => {
+      try {
+        const { text } = await phone.listen({ language: locale(), prompt: t('Parle maintenant…') });
+        if (!text) return; // fenêtre refermée sans rien dire
+        title.value = text;
+        await run();
+      } catch (error) {
+        if (error.code === 'UNAVAILABLE') useKeyboard();
+        else status.textContent = t('Je n\'ai rien entendu. Réessaie.');
+      }
+    });
+  } else if (Recognition) {
     // Demander le micro directement fait apparaître la fenêtre du navigateur quand la dictée seule ne le fait pas.
     const askMic = async () => {
       try {
@@ -91,7 +106,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
       rec.onend = () => mic.classList.remove('listening');
       rec.start();
     };
-    mic = h('button', { type: 'button', className: 'mic', 'aria-label': t('Dicter'), onclick: () => dictate(true) }, '🎤');
+    mic = micButton(() => dictate(true));
   }
 
   const read = () => {

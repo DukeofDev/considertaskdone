@@ -98,7 +98,7 @@ export function calendarApi(token, fetchFn = (...a) => fetch(...a)) {
   async function call(path, method = 'GET', body) {
     const response = await fetchFn(`${BASE}${path}`, {
       method,
-      headers: { Authorization: `Bearer ${token()}`, ...(body && { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: `Bearer ${await token()}`, ...(body && { 'Content-Type': 'application/json' }) },
       ...(body && { body: JSON.stringify(body) }),
     });
     if (response.status === 204) return {};

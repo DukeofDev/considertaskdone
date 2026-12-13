@@ -24,6 +24,14 @@ function script(src) {
 // Dans l'appli Android, Google refuse sa fenêtre web : la connexion passe par le module natif.
 const nativeAuth = () => (globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.Plugins?.GoogleAuth : null);
 
+export const canRenew = () => Boolean(nativeAuth());
+
+// Appli Android : un jeton neuf sans aucune fenêtre. L'ancien est retiré du cache d'Android.
+export async function renew(stale) {
+  const { token } = await nativeAuth().signIn({ silent: true, stale });
+  return { token, ...await identity(token) };
+}
+
 async function identity(token) {
   const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${token}` } });
   if (!info.ok) throw new Error(t('Google n\'a pas confirmé ton identité.'));

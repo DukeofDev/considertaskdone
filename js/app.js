@@ -19,6 +19,7 @@ import { THEMES, NEUTRAL } from './themes.js';
 import { celebrate, softly } from './effects.js';
 import { t, label, fieldName, getLang, locale } from './i18n.js';
 import { sheetLanguage } from './sheetlang.js';
+import { connected, sessionKeeper } from './session.js';
 
 const demo = new URLSearchParams(location.search).has('demo');
 const configured = Boolean(config.clientId && config.apiKey && config.appId);
@@ -33,19 +34,18 @@ let waiting = 0, unreachable = false; // changements pas encore envoyés ; derni
 const db = demo ? memoryDb() : deviceDb();
 const ui = { tab: 'home', day: formatDate(new Date()), person: '', sort: 'due', showDone: false, query: '', pages: {} };
 
-const signedIn = () => session && session.expires > Date.now();
-const token = () => {
-  if (signedIn()) return session.token;
-  throw Object.assign(new Error(t('Ta connexion Google a expiré.')), { status: 401 });
-};
-// Jeton refusé avant son heure : la session est tenue pour expirée, ce qui fait proposer « Reconnecter ».
+// Dans l'appli Android, la session se renouvelle toute seule (voir session.js).
+const keeper = sessionKeeper({
+  get: () => session,
+  set: (next) => { session = next; store.set('session', session); },
+  renew: google_.canRenew() ? google_.renew : null,
+});
+const signedIn = () => connected(session, google_.canRenew());
+const token = keeper.token;
+// Jeton refusé pour de bon : la session est tenue pour expirée, ce qui fait proposer « Reconnecter ».
 const googleApi = () => sheetLanguage(sheetsApi(token, async (...args) => {
-  const response = await fetch(...args);
-  if (response.status === 401 && session) {
-    session = { ...session, expires: 0 };
-    store.set('session', session);
-    render();
-  }
+  const response = await keeper.fetch((...request) => fetch(...request))(...args);
+  if (response.status === 401) render();
   return response;
 }));
 const userKey = (name) => `${name}.${demo ? 'demo' : session.email}`;
@@ -601,7 +601,7 @@ function showBoards() {
       await openBoard(id);
     }) }, t('Créer mon tableau')),
     h('button', { type: 'button', className: 'ghost', id: 'pick', onclick: (e) => busy(e.currentTarget, async () => {
-      const chosen = inApp() ? await chooseSheet() : await google_.pickSheet(config, token());
+      const chosen = inApp() ? await chooseSheet() : await google_.pickSheet(config, await token());
       if (chosen) await openBoard(chosen.id);
     }) }, t('Choisir une feuille (la mienne ou partagée)')),
     h('button', { type: 'button', className: 'link', onclick: signOut }, t('Se déconnecter')));
@@ -609,7 +609,7 @@ function showBoards() {
 
 // Sans le sélecteur web de Google : la liste des feuilles que l'appli peut voir.
 async function chooseSheet() {
-  const sheets = await google_.listSheets(token());
+  const sheets = await google_.listSheets(await token());
   return new Promise((resolve) => {
     const answer = (sheet) => { resolve(sheet); closeDialog(); };
     openDialog(h('div', {},

@@ -11,8 +11,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
 import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.ClearTokenRequest;
 import com.google.android.gms.auth.api.identity.Identity;
 import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.CommonStatusCodes;
 import com.google.android.gms.common.api.Scope;
 import java.util.Arrays;
 
@@ -28,8 +30,22 @@ public class GoogleAuthPlugin extends Plugin {
             new ActivityResultContracts.StartIntentSenderForResult(), this::onConsent);
     }
 
+    // silent : renouvellement sans aucune fenêtre ; « CONSENT » si Google veut redemander l'accord.
+    // stale : ancien jeton, retiré du cache d'Android pour en recevoir un neuf.
     @PluginMethod
     public void signIn(PluginCall call) {
+        String stale = call.getString("stale");
+        if (stale == null) {
+            authorize(call);
+            return;
+        }
+        Identity.getAuthorizationClient(getActivity())
+            .clearToken(ClearTokenRequest.builder().setToken(stale).build())
+            .addOnCompleteListener(cleared -> authorize(call));
+    }
+
+    private void authorize(PluginCall call) {
+        boolean silent = Boolean.TRUE.equals(call.getBoolean("silent", false));
         AuthorizationRequest request = AuthorizationRequest.builder()
             .setRequestedScopes(Arrays.asList(
                 new Scope("email"),
@@ -43,10 +59,22 @@ public class GoogleAuthPlugin extends Plugin {
                     done(call, result);
                     return;
                 }
+                if (silent) {
+                    call.reject("consent required", "CONSENT");
+                    return;
+                }
                 pending = call;
                 consent.launch(new IntentSenderRequest.Builder(result.getPendingIntent().getIntentSender()).build());
             })
-            .addOnFailureListener(e -> call.reject(e.getMessage()));
+            .addOnFailureListener(e -> call.reject(e.getMessage(), passing(e) ? "NETWORK" : "CONSENT"));
+    }
+
+    // Pannes qui passent d'elles-mêmes : réseau, délai, erreur interne de Google.
+    private static boolean passing(Exception e) {
+        if (!(e instanceof ApiException)) return false;
+        int status = ((ApiException) e).getStatusCode();
+        return status == CommonStatusCodes.NETWORK_ERROR || status == CommonStatusCodes.TIMEOUT
+            || status == CommonStatusCodes.INTERNAL_ERROR;
     }
 
     private void onConsent(ActivityResult activityResult) {

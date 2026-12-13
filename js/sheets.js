@@ -7,7 +7,7 @@ export function sheetsApi(token, fetchFn = (...a) => fetch(...a)) {
   async function call(url, method = 'GET', body) {
     const response = await fetchFn(url, {
       method,
-      headers: { Authorization: `Bearer ${token()}`, ...(body && { 'Content-Type': 'application/json' }) },
+      headers: { Authorization: `Bearer ${await token()}`, ...(body && { 'Content-Type': 'application/json' }) },
       ...(body && { body: JSON.stringify(body) }),
     });
     const json = await response.json().catch(() => ({}));

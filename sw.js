@@ -22,6 +22,7 @@ const FILES = [
   './js/mirror.js',
   './js/people.js',
   './js/schema.js',
+  './js/session.js',
   './js/sheetlang.js',
   './js/sheets.js',
   './js/store.js',

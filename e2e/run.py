@@ -750,6 +750,58 @@ def english(browser, errors):
     expect(page.locator('#signin')).to_have_text('Se connecter avec Google')
     print('OK  anglais : interface, dictée, feuille anglaise, choix de la langue')
 
+# Fausse appli Android : ce que les modules natifs répondent, et ce qu'on leur a demandé.
+ANDROID = """window.__auth = []; window.__heard = [];
+window.Capacitor = { isNativePlatform: () => true, Plugins: {
+  GoogleAuth: { signIn: async (o = {}) => { window.__auth.push(o); return { token: 'jeton' }; } },
+  Dictation: { listen: async (o) => { window.__heard.push(o); return { text: window.__said || '' }; } },
+  LocalNotifications: { checkPermissions: async () => ({ display: 'granted' }), getPending: async () => ({ notifications: [] }),
+    schedule: async () => {}, cancel: async () => {} } } };"""
+EXPIRE = "const s = JSON.parse(localStorage.getItem('tp.session')); s.expires = 0; localStorage.setItem('tp.session', JSON.stringify(s))"
+
+def frictions(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    page.add_init_script(ANDROID)
+    page.reload()
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    add(page, 'un', 'T-001')
+
+    page.evaluate(EXPIRE)                                     # une heure plus tard
+    page.reload()
+    opened(page)
+    add(page, 'deux', 'T-002')
+    expect(page.locator('#signin')).to_have_count(0)          # aucune reconnexion à faire
+    asked = page.evaluate('window.__auth')
+    assert asked == [{'silent': True, 'stale': 'jeton'}], asked
+
+    fake.down = True                                          # sans réseau, jeton expiré
+    page.evaluate(EXPIRE)
+    page.reload()
+    opened(page)
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill('trois')
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text("Gardée sur l'appareil")
+    expect(page.locator('#signin')).to_have_count(0)
+    expect(page.locator('.banner', has_text='Hors ligne')).to_be_visible()
+    fake.down = False
+    page.evaluate("dispatchEvent(new Event('online'))")
+    expect(page.locator('.banner')).to_have_count(0)
+    assert [r[1] for r in fake.sheets['feuille1']['tabs']['Tâches'][1:]] == ['un', 'deux', 'trois']
+
+    page.locator('#add').click()                              # dictée du téléphone
+    page.evaluate("window.__said = 'appeler le garage demain à 10h'")
+    page.locator('.mic').click()
+    expect(page.locator('input[name="Tâche"]')).to_have_value('appeler le garage')
+    expect(page.locator('input[name="time"]')).to_have_value('10:00')
+    heard = page.evaluate('window.__heard')
+    assert heard == [{'language': 'fr-CA', 'prompt': 'Parle maintenant…'}], heard
+    print('OK  appli Android : connexion gardée, hors ligne, dictée du téléphone')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
@@ -766,6 +818,7 @@ with sync_playwright() as p:
     appli_android(browser, errors)
     barres_systeme(browser, errors)
     english(browser, errors)
+    frictions(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.
