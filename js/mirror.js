@@ -82,7 +82,9 @@ export async function reconcile(api, calendarId, board, desired) {
 export async function syncMirror(api, { tasks, me, board, timeZone }) {
   const found = (await api.listCalendars()).find((c) => c.description?.includes(MARKER));
   const calendarId = found?.id ?? (await api.createCalendar({ ...CALENDAR, timeZone })).id;
-  return { calendarId, ...await reconcile(api, calendarId, board, desiredEvents(tasks, { me, board, timeZone })) };
+  const desired = desiredEvents(tasks, { me, board, timeZone });
+  const silent = desired.filter((e) => !e.reminders.overrides.length).length;
+  return { calendarId, total: desired.length, silent, ...await reconcile(api, calendarId, board, desired) };
 }
 
 export function calendarApi(token, fetchFn = (...a) => fetch(...a)) {

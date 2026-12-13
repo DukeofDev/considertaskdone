@@ -67,7 +67,7 @@ test('la feuille gagne : déplacé = réécrit, supprimé = recréé, doublon = 
   const [first, second] = [...api.events.values()];
   first.start.dateTime = '2027-02-01T15:00:00.000Z';
   api.events.delete(second.id);
-  assert.deepEqual(await sync(api, [task(), task({ 'ID': 'T-002' })]), { calendarId: 'cal1', created: 1, updated: 1, removed: 0 });
+  assert.deepEqual(await sync(api, [task(), task({ 'ID': 'T-002' })]), { calendarId: 'cal1', total: 2, silent: 2, created: 1, updated: 1, removed: 0 });
   api.events.set('copie', { ...structuredClone([...api.events.values()][0]), id: 'copie' });
   assert.equal((await sync(api, [task(), task({ 'ID': 'T-002' })])).removed, 1);
   assert.equal((await sync(api, [task({ 'Statut': 'Fait' }), task({ 'ID': 'T-002' })])).removed, 1);
@@ -94,4 +94,10 @@ test('client Google : jeton dans l\'en-tête, pages suivies, filtre sur le table
   assert.equal(seen[0].init.headers.Authorization, 'Bearer JETON');
   const bad = calendarApi(() => 'J', async () => ({ ok: false, status: 403, json: async () => ({ error: { message: 'non' } }) }));
   await assert.rejects(bad.listCalendars(), (e) => e.status === 403);
+});
+
+test('le bilan dit combien de tâches sont copiées et combien ne sonneront pas', async () => {
+  const result = await sync(fakeApi(), [task(), task({ 'ID': 'T-002', 'Rappel ?': 'Oui' })]);
+  assert.equal(result.total, 2);
+  assert.equal(result.silent, 1);
 });

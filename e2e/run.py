@@ -358,7 +358,9 @@ def agenda(browser, errors):
     assert 'calendar' not in page.evaluate('window.__scope')     # l'explication vient avant Google
     shot(page, 'agenda')
     page.locator('#authorize').click()
-    expect(page.locator('#toast')).to_contain_text('à jour')
+    expect(page.locator('#dialog')).to_contain_text('1 sans rappel : elle ne sonnera pas')
+    shot(page, 'agenda-bilan')
+    page.locator('#dialog button', has_text='OK').click()
     assert 'calendar.app.created' in page.evaluate('window.__scope')
     assert [e['extendedProperties']['private']['taskId'] for e in fake.events.values()] == ['T-001'], fake.events
     add_dated(page, 'rapporter le colis', '11:00', 'T-002')
@@ -375,7 +377,8 @@ def agenda(browser, errors):
     fake.revoked = False
     page.locator('#agenda').click()
     page.locator('#authorize').click()
-    expect(page.locator('#toast')).to_contain_text('à jour')
+    expect(page.locator('#dialog')).to_contain_text('à jour')
+    page.locator('#dialog button', has_text='OK').click()
     assert len(fake.events) == 2, fake.events
     page.locator('#settings').click()
     page.locator('#agendaoff').click()

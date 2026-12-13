@@ -81,10 +81,9 @@ function mirror({ off = false } = {}) {
   mirrorQueue = mirrorQueue.then(async () => {
     if (!repo || !signedIn() || (!off && (!mirrorOn() || !session.calendar))) return false;
     try {
-      await syncMirror(calendarApi(token), {
+      return await syncMirror(calendarApi(token), {
         tasks: off ? [] : tasks.map((t) => ({ ...t })), me, board: board.id, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
-      return true;
     } catch (error) {
       // Un autre 403 (API non activée, quota) n'est pas un retrait d'accès : on montre son message.
       if (error.status === 401 || (error.status === 403 && /insufficient/i.test(error.message))) {
@@ -107,7 +106,19 @@ async function authorizeAgenda() {
   store.set('session', session);
   store.set(userKey('agenda'), true);
   closeDialog();
-  if (await mirror()) toast('Agenda « Tâches » à jour');
+  const result = await mirror();
+  if (result) showMirrorResult(result);
+}
+
+// Reste affiché : il faut le lire pour savoir pourquoi rien ne sonne ou où trouver l'agenda.
+function showMirrorResult({ total, silent }) {
+  const s = (n) => (n > 1 ? 's' : '');
+  openDialog(h('div', {},
+    h('h2', {}, 'Agenda « Tâches » à jour'),
+    h('p', {}, `${total} tâche${s(total)} copiée${s(total)}.`),
+    silent > 0 && h('p', { className: 'banner' }, `${silent} sans rappel : ${silent > 1 ? 'elles ne sonneront pas' : 'elle ne sonnera pas'}. Pour être averti, mets « Rappel ? » à Oui dans la tâche.`),
+    h('p', { className: 'hint' }, 'Sur ton téléphone, si tu ne le vois pas : ouvre Google Agenda, puis le menu, et coche l\'agenda « Tâches » sous ton compte.'),
+    h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: closeDialog }, 'OK'))));
 }
 
 // Écran d'explication avant la fenêtre de Google.
@@ -115,7 +126,7 @@ function explainAgenda() {
   google_.preload().catch((e) => toast(e.message));
   openDialog(h('div', {},
     h('h2', {}, 'Rappels par l\'agenda'),
-    h('p', {}, 'L\'appli crée dans ton Google Agenda un agenda « Tâches » et y copie les tâches datées qui te sont assignées. Ton téléphone sonne alors pour leurs rappels.'),
+    h('p', {}, 'L\'appli crée dans ton Google Agenda un agenda « Tâches » et y copie les tâches datées qui te sont assignées. Ton téléphone sonne alors pour les tâches où « Rappel ? » est à Oui.'),
     h('p', {}, 'Pour changer une tâche, fais-le ici : ce que tu modifies dans l\'agenda est remplacé. La mise à jour se fait quand l\'appli est ouverte.'),
     h('p', { className: 'hint' }, 'Google demandera de créer des agendas et de voir la liste des tiens (pour retrouver « Tâches »). Tes autres événements restent hors d\'accès.'),
     h('div', { className: 'actions' },
