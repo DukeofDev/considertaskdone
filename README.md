@@ -8,9 +8,9 @@ A to-do and appointment list for your phone. Your tasks stay in **your own** Goo
 
 The interface is currently in French only. Button names below are given as they appear on screen.
 
-- **App:** https://taches.dukeofdev.ca/
-- **Demo, nothing to set up:** https://taches.dukeofdev.ca/?demo (made-up data, nothing is saved)
-- **Privacy policy:** https://taches.dukeofdev.ca/privacy.html
+- **App:** https://app.considertaskdone.com/
+- **Demo, nothing to set up:** https://app.considertaskdone.com/?demo (made-up data, nothing is saved)
+- **Privacy policy:** https://app.considertaskdone.com/privacy.html
 
 ### Getting started
 
@@ -85,9 +85,9 @@ The sheet has a `Tâches` tab (21 columns, task IDs like `T-001` never reused, d
 
 Une liste de tâches et de rendez-vous pour le téléphone. Tes tâches restent dans **ta** feuille Google Sheets. Tu partages la feuille avec quelqu'un, et cette personne a la même liste.
 
-- **Application :** https://taches.dukeofdev.ca/
-- **Démo, sans rien installer :** https://taches.dukeofdev.ca/?demo (données inventées, rien n'est enregistré)
-- **Politique de confidentialité :** https://taches.dukeofdev.ca/privacy.html
+- **Application :** https://app.considertaskdone.com/
+- **Démo, sans rien installer :** https://app.considertaskdone.com/?demo (données inventées, rien n'est enregistré)
+- **Politique de confidentialité :** https://app.considertaskdone.com/privacy.html
 
 ### Pour commencer
 
