@@ -31,6 +31,9 @@ jobs:
         working-directory: spike
       - run: ./gradlew assembleDebug --no-daemon
         working-directory: spike/android
+      - name: Empreinte réellement utilisée par l'APK
+        run: |
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs spike/android/app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-1" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: taches-essai-apk

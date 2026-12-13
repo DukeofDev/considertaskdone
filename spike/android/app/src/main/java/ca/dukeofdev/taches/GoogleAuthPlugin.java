@@ -1,6 +1,5 @@
 package ca.dukeofdev.taches;
 
-import android.app.Activity;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
@@ -54,15 +53,17 @@ public class GoogleAuthPlugin extends Plugin {
         PluginCall call = pending;
         pending = null;
         if (call == null) return;
-        if (activityResult.getResultCode() != Activity.RESULT_OK) {
-            call.reject("Connexion annulée (code " + activityResult.getResultCode() + ")");
+        // Même en cas d'annulation, Google joint souvent la vraie cause au résultat.
+        String cancelled = "Connexion annulée (code " + activityResult.getResultCode() + ")";
+        if (activityResult.getData() == null) {
+            call.reject(cancelled + ", sans détail");
             return;
         }
         try {
             done(call, Identity.getAuthorizationClient(getActivity())
                 .getAuthorizationResultFromIntent(activityResult.getData()));
         } catch (ApiException e) {
-            call.reject(e.getMessage());
+            call.reject(cancelled + ", statut Google " + e.getStatusCode() + " : " + e.getMessage());
         }
     }
 
