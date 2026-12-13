@@ -150,6 +150,7 @@ class FakeGoogle:
     def __init__(self):
         self.sheets, self.gemini_calls, self.user, self.down, self.denied = {}, [], ('alex@exemple.test', 'Alex'), False, False
         self.calendars, self.events, self.serial, self.revoked = [], {}, 0, False
+        self.prefix, self.shares, self.share_denied = 'feuille', [], False
 
     def agenda(self, req, reply):
         if self.revoked: return reply({'error': {'message': 'insufficient scopes'}}, 403)
@@ -191,6 +192,12 @@ class FakeGoogle:
             return reply({'candidates': [{'content': {'parts': [{'text': json.dumps(out)}]}}]})
         if 'drive/v3/files?' in url:
             return reply({'files': [{'id': k, 'name': v['title']} for k, v in self.sheets.items() if self.user[0] in v['access']]})
+        if '/permissions' in url:
+            if self.share_denied: return reply({'error': {'message': 'sharing blocked'}}, 403)
+            sid, body = re.search(r'files/([^/?]+)', url).group(1), req.post_data_json
+            self.shares.append((sid, body, url))
+            self.sheets[sid]['access'][body['emailAddress']] = body['role']
+            return reply({'id': 'permission'})
         if 'drive/v3' in url:
             sid = re.search(r'files/([^?]+)', url).group(1)
             return reply({'capabilities': {'canEdit': self.rights(sid) == 'writer'}})
@@ -198,7 +205,7 @@ class FakeGoogle:
         path = urlparse(req.url).path
         if req.method == 'POST' and path.endswith('/spreadsheets'):
             body = req.post_data_json
-            sid = f'feuille{len(self.sheets) + 1}'
+            sid = f'{self.prefix}{len(self.sheets) + 1}'
             self.sheets[sid] = {'title': body['properties']['title'], 'access': {self.user[0]: 'writer'},
                                 'tabs': {s['properties']['title']: [] for s in body['sheets']}}
             return reply({'spreadsheetId': sid})
@@ -238,19 +245,19 @@ GSI = """window.google = window.google || {}; google.accounts = { oauth2: {
   hasGrantedAllScopes: () => true } };"""
 PICKER = """window.google = window.google || {}; window.gapi = { load: (n, cb) => cb() };
 google.picker = { ViewId: { SPREADSHEETS: 's' }, Action: { PICKED: 'picked', CANCEL: 'cancel' },
-  DocsView: class { setOwnedByMe() { return this; } setLabel() { return this; } },
+  DocsView: class { setOwnedByMe() { return this; } setLabel() { return this; } setFileIds(ids) { window.__ids = ids; return this; } },
   PickerBuilder: class { constructor() { for (const m of ['setDeveloperKey','setAppId','setOAuthToken','setLocale','addView']) this[m] = () => this; }
     setCallback(cb) { this.cb = cb; return this; }
     build() { return { setVisible: () => this.cb({ action: 'picked', docs: [{ id: window.__pick, name: 'partagée' }] }) }; } } };"""
 CONFIG = "export default { clientId: 'x.apps.googleusercontent.com', apiKey: 'cle-picker', appId: '123' };"
 
-def visitor(browser, errors, fake, lang='fr-CA'):
+def visitor(browser, errors, fake, lang='fr-CA', query=''):
     page = new_page(browser, errors, lang=lang)
     page.route(re.compile(r'/js/config\.js$'), lambda r: r.fulfill(content_type='text/javascript', body=CONFIG))
     page.route('https://accounts.google.com/gsi/client', lambda r: r.fulfill(content_type='text/javascript', body=GSI))
     page.route('https://apis.google.com/js/api.js', lambda r: r.fulfill(content_type='text/javascript', body=PICKER))
     page.route(re.compile(r'https://[a-z]+\.googleapis\.com/.*'), fake.handle)
-    page.goto(URL)
+    page.goto(URL + query)
     return page
 
 def opened(page):
@@ -292,6 +299,8 @@ def google(browser, errors):
     assert alex.evaluate('window.__scope').split() == ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/drive.file']
 
     alex.locator('#settings').click()
+    expect(alex.locator('#key')).to_be_hidden()                # la clé est rangée dans les réglages avancés
+    alex.get_by_text('Réglages avancés').click()
     alex.locator('#key').fill('ma-cle-gemini')
     alex.locator('#savekey').click()
     alex.locator('#add').click()
@@ -362,6 +371,57 @@ def google(browser, errors):
     expect(sam.locator('#toast')).to_contain_text('bonnes colonnes')
     assert fake.sheets['autre']['tabs']['Tâches'] == [['Nom', 'Prix']]
     print('OK  Google simulé : connexion, création, Gemini, partage, signature, lecture seule, mauvaise feuille, texte non exécuté')
+
+def partage(browser, errors):
+    fake = FakeGoogle()
+    fake.prefix = 'tableau-de-test-numero-'
+    sid = 'tableau-de-test-numero-1'
+    alex = visitor(browser, errors, fake)
+    alex.locator('#signin').click()
+    alex.locator('#create').click()
+    opened(alex)
+    alex.locator('#settings').click()
+    alex.get_by_role('button', name='👥 Membres').click()
+    fake.share_denied = True                                   # Google refuse : rien n'est ajouté
+    alex.locator('#newperson').fill('Marie')
+    alex.locator('#newemail').fill('marie@exemple.test')
+    alex.get_by_role('button', name='Ajouter un membre').click()
+    expect(alex.locator('#people .error')).to_contain_text('sharing blocked')
+    expect(alex.locator('.people tr[data-name="Marie"]')).to_have_count(0)
+    fake.share_denied = False
+    alex.get_by_role('button', name='Ajouter un membre').click()
+    expect(alex.locator('.people tr[data-name="Marie"]')).to_be_visible()
+    expect(alex.locator('#people .banner')).to_contain_text(f'?invite={sid}')
+    shot(alex, 'partage')
+    [(shared, body, url)] = fake.shares
+    assert shared == sid and body == {'type': 'user', 'role': 'writer', 'emailAddress': 'marie@exemple.test'}, body
+    assert f'invite={sid}' in unquote(url)
+    alex.locator('#newperson').fill('Robin')                   # sans courriel : un simple nom
+    alex.get_by_role('button', name='Ajouter un membre').click()
+    expect(alex.locator('.people tr[data-name="Robin"]')).to_be_visible()
+    assert len(fake.shares) == 1
+    alex.get_by_role('button', name='Partager la feuille avec Robin').click()
+    alex.get_by_label('Courriel de Robin').fill('robin@exemple.test')
+    alex.get_by_role('button', name='Partager', exact=True).click()
+    expect(alex.locator('#people .banner')).to_contain_text('robin@exemple.test')
+    assert len(fake.shares) == 2
+
+    fake.user = ('marie@exemple.test', 'Marie-Jo')             # la personne invitée ouvre le lien
+    marie = visitor(browser, errors, fake, query=f'?invite={sid}')
+    expect(marie.locator('.banner')).to_contain_text('invité')
+    assert 'invite' not in marie.url
+    marie.locator('#signin').click()
+    marie.evaluate(f"window.__pick = '{sid}'")
+    shot(marie, 'invitation')
+    marie.locator('#accept').click()
+    marie.locator('select[name="known"]').select_option('Marie')
+    marie.locator('#identity').click()
+    opened(marie)
+    assert marie.evaluate('window.__ids') == sid
+    marie.reload()
+    opened(marie)                                              # l'invitation ne revient pas
+    expect(marie.locator('#accept')).to_have_count(0)
+    print('OK  partage : courriel, lien d\'invitation, ouverture par la personne invitée')
 
 def offline(browser, errors):
     fake = FakeGoogle()
@@ -808,6 +868,7 @@ with sync_playwright() as p:
     demo(browser, errors)
     google(browser, errors)
     overdue_recurrence(browser, errors)
+    partage(browser, errors)
     offline(browser, errors)
     gestures(browser, errors)
     installed(browser, errors)

@@ -93,7 +93,7 @@ test('dictée en anglais : Gemini le sait, les valeurs de liste restent celles d
   assert.match(prompt, /Haute/);
   assert.equal(fields['Priorité'], 'Haute');
   const { warning } = await interpret('buy milk', { choices: BASE_CHOICES, now: NOW });
-  assert.equal(warning, 'Without a Gemini key, only the title and date are understood.');
+  assert.equal(warning, 'Analyzed on your device: check the fields.');
 }));
 
 test('alarmes et agenda en anglais', inEnglish(() => {

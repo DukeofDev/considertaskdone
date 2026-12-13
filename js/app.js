@@ -20,10 +20,18 @@ import { celebrate, softly } from './effects.js';
 import { t, label, fieldName, getLang, locale } from './i18n.js';
 import { sheetLanguage } from './sheetlang.js';
 import { connected, sessionKeeper } from './session.js';
+import { inviteFrom, inviteLink, shareSheet } from './invite.js';
 
 const demo = new URLSearchParams(location.search).has('demo');
 const configured = Boolean(config.clientId && config.apiKey && config.appId);
 const $ = (id) => document.getElementById(id);
+
+// Lien d'invitation : gardé jusqu'à l'ouverture du tableau, même à travers la connexion.
+const invited = inviteFrom(location.search);
+if (invited && !demo) {
+  store.set('invite', invited);
+  history.replaceState(null, '', location.pathname);
+}
 const main = $('main'), dialog = $('dialog'), peopleBox = $('people'), toastBox = $('toast');
 
 let session = demo ? null : store.get('session');
@@ -365,7 +373,19 @@ const members = () => choices['Assigné à'].filter((n) => n !== UNASSIGNED);
 // Deuxième fenêtre, par-dessus le formulaire : rien de ce qui est tapé n'est perdu.
 function openMembers(form) {
   if (needsSignIn()) return;
-  const draw = () => peopleBox.replaceChildren(peoplePanel({ names: members(), me, readOnly, save, onClose: () => peopleBox.close() }));
+  let notice = '';
+  const draw = () => peopleBox.replaceChildren(peoplePanel({ names: members(), me, readOnly, save, share: demo ? null : share, notice, onClose: () => peopleBox.close() }));
+  async function share(email) {
+    const link = inviteLink(config.site ?? `${location.origin}${location.pathname}`, board.id);
+    try {
+      await shareSheet(keeper.fetch((...request) => fetch(...request)), await token(), board.id,
+        { email, message: t('Ouvre ce lien pour voir nos tâches dans ConsiderTaskDone : {link}', { link }) });
+    } catch (error) {
+      throw new Error(error instanceof TypeError ? friendly(error) : error.message);
+    }
+    notice = t('Feuille partagée avec {email}. Lien à lui envoyer au besoin : {link}', { email, link });
+    draw();
+  }
   async function save(change) {
     const before = members();
     let names;
@@ -615,10 +635,33 @@ async function chooseSheet() {
     openDialog(h('div', {},
       h('h2', {}, t('Choisir une feuille')),
       !sheets.length && h('p', {}, t('Aucune feuille pour l\'instant. Ouvre-la une première fois sur le site, ou crée ton tableau ici.')),
+      h('p', { className: 'hint' }, t('Une feuille partagée n\'apparaît pas ? Ouvre d\'abord le lien reçu par courriel.')),
       ...sheets.map((sheet) => h('button', { type: 'button', className: 'ghost', onclick: () => answer(sheet) }, sheet.title)),
       h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: () => answer(null) }, t('Fermer')))));
     dialog.addEventListener('close', () => resolve(null), { once: true });
   });
+}
+
+// La personne invitée choisit la feuille une fois : Google donne alors à l'appli le droit de l'ouvrir.
+function showInvite() {
+  const fileId = store.get('invite');
+  const done = () => store.set('invite', null);
+  if (!signedIn()) google_.preload().catch(() => {});
+  screen(
+    h('h1', {}, t('Tableau partagé')),
+    h('p', {}, t('Connecté : {email}', { email: session.email })),
+    h('p', {}, t('Pour que l\'appli puisse l\'ouvrir, choisis la feuille une fois dans la fenêtre de Google.')),
+    h('button', { type: 'button', className: 'primary', id: 'accept', onclick: (e) => busy(e.currentTarget, async () => {
+      let id = store.get(userKey('boards'), []).find((b) => b.id === fileId)?.id;
+      if (!id) {
+        if (!signedIn()) await reconnect();
+        id = inApp() ? (await chooseSheet())?.id : (await google_.pickSheet(config, await token(), { fileId }))?.id;
+      }
+      if (!id) return;
+      await openBoard(id);
+      done();
+    }) }, t('Choisir le tableau partagé')),
+    h('button', { type: 'button', className: 'link', onclick: () => { done(); start(); } }, t('Plus tard')));
 }
 
 function confirmLoss(count) {
@@ -745,9 +788,6 @@ function openSettings() {
     h('label', {}, h('span', {}, 'Langue / Language'),
       h('select', { id: 'language', onchange: (e) => switchLanguage(e.target.value) },
         option('fr', 'Français', getLang() === 'fr'), option('en', 'English', getLang() === 'en'))),
-    h('label', {}, h('span', {}, t('Clé Gemini (gratuite)')), key),
-    h('p', { className: 'hint' }, t('Gardée dans ce navigateur seulement.'), ' ',
-      h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, t('Obtenir une clé'))),
     h('button', { type: 'button', className: 'ghost', onclick: () => openMembers() }, t('👥 Membres')),
     !demo && h('div', { className: 'stack' },
       h('p', {}, t('{email} — tu es « {me} »', { email: session.email, me })),
@@ -756,6 +796,11 @@ function openSettings() {
       h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); store.set(userKey('active'), null); showBoards(); } }, t('Changer de tableau')),
       h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); changeIdentity(); } }, t('Changer qui je suis')),
       h('button', { type: 'button', className: 'ghost', onclick: signOut }, t('Se déconnecter'))),
+    h('details', {}, h('summary', {}, t('Réglages avancés')),
+      h('p', { className: 'hint' }, t('Facultatif. Sans clé, l\'appli fonctionne : la dictée est analysée sur ton appareil. Avec ta clé Gemini gratuite, la détection est meilleure, et le texte dicté est envoyé à Google.')),
+      h('label', {}, h('span', {}, t('Clé Gemini (gratuite)')), key),
+      h('p', { className: 'hint' }, t('Gardée dans ce navigateur seulement.'), ' ',
+        h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, t('Obtenir une clé')))),
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', id: 'savekey', onclick: () => {
       store.set(userKey('key'), key.value.trim() || null);
       closeDialog();
@@ -792,12 +837,15 @@ $('tabs').addEventListener('click', (e) => {
 });
 
 async function start() {
+  const invite = !demo && store.get('invite');
   if (demo) {
     api = demoApi();
     return openBoard('demo');
   }
-  if (!session) return showWelcome('');
+  const asked = invite ? t('Tu es invité à un tableau partagé. Connecte-toi avec le compte Google qui a reçu l\'invitation.') : '';
+  if (!session) return showWelcome(asked);
   api = googleApi();
+  if (invite) return showInvite();
   const expired = t('Ta connexion a expiré. Reconnecte-toi.');
   const active = store.get(userKey('active'));
   if (!active) return signedIn() ? showBoards() : showWelcome(expired);

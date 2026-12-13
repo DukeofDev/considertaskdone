@@ -2,6 +2,7 @@
 import { COLUMNS, UNASSIGNED, matchName } from './schema.js';
 import { parseDue, formatDate, formatDateTime, addDays } from './dates.js';
 import { t, getLang } from './i18n.js';
+import { parseLocal } from './quick.js';
 
 export const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
@@ -124,8 +125,9 @@ function schema(choices) {
 export async function interpret(text, { key, choices, now = new Date(), fetch: fetchFn = (...a) => fetch(...a), models = MODELS }) {
   const local = parseDue(text, now);
   const fallback = { 'Tâche': local.title, ...(local.due && { 'Échéance': local.due }) };
-  const giveUp = (warning) => ({ source: 'local', fields: fallback, warning });
-  if (!key) return giveUp(t('Sans clé Gemini, seuls le titre et la date sont compris.'));
+  // Sans Gemini, l'appareil fait de son mieux avec des mots-clés.
+  const giveUp = (warning) => ({ source: 'local', fields: sanitize(parseLocal(text, { choices, now, lang: getLang() }), choices), warning });
+  if (!key) return giveUp(t('Analyse faite sur ton appareil : vérifie les champs.'));
 
   const body = JSON.stringify({
     contents: [{ parts: [{ text: prompt(text, choices, now) }] }],
@@ -154,5 +156,5 @@ export async function interpret(text, { key, choices, now = new Date(), fetch: f
   }
   if ([400, 401, 403].includes(status)) return giveUp(t('Clé Gemini refusée : vérifie-la dans les réglages.'));
   if (status === 429) return giveUp(t('Limite gratuite de Gemini atteinte : réessaie plus tard.'));
-  return giveUp(t('Gemini est injoignable : seuls le titre et la date sont compris.'));
+  return giveUp(t('Gemini est injoignable : analyse faite sur ton appareil.'));
 }

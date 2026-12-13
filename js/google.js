@@ -77,23 +77,24 @@ export async function listSheets(token) {
   return json.files.map(({ id, name }) => ({ id, title: name }));
 }
 
-export async function pickSheet({ apiKey, appId }, token) {
+// `fileId` : le sélecteur ne montre que cette feuille (lien d'invitation).
+export async function pickSheet({ apiKey, appId }, token, { fileId } = {}) {
   await script('https://apis.google.com/js/api.js');
   await new Promise((resolve) => gapi.load('picker', resolve));
   return new Promise((resolve) => {
     const view = (owned, label) => new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setOwnedByMe(owned).setLabel(label);
-    new google.picker.PickerBuilder()
+    const only = () => new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setFileIds(fileId);
+    const builder = new google.picker.PickerBuilder()
       .setDeveloperKey(apiKey)
       .setAppId(appId)
       .setOAuthToken(token)
       .setLocale(getLang())
-      .addView(view(true, t('Mes feuilles')))
-      .addView(view(false, t('Partagées avec moi')))
       .setCallback((data) => {
         if (data.action === google.picker.Action.PICKED) resolve({ id: data.docs[0].id, title: data.docs[0].name });
         if (data.action === google.picker.Action.CANCEL) resolve(null);
-      })
-      .build()
-      .setVisible(true);
+      });
+    if (fileId) builder.addView(only());
+    else builder.addView(view(true, t('Mes feuilles'))).addView(view(false, t('Partagées avec moi')));
+    builder.build().setVisible(true);
   });
 }

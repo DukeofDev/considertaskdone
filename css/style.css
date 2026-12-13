@@ -122,6 +122,7 @@ dialog::backdrop { background: #0006; backdrop-filter: blur(3px); }
 .icon { border: 0; background: none; min-width: 44px; }
 .inlineform { flex-direction: row !important; flex-wrap: wrap; align-items: center; }
 .inlineform input { flex: 1; min-width: 11rem; }
+.banner { overflow-wrap: anywhere; }
 .link.small { min-height: 36px; padding: 0 .3rem; font-size: .85rem; }
 .error { color: var(--danger); }
 .error:empty { display: none; }
