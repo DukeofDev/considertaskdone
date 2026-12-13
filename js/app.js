@@ -4,6 +4,7 @@ import { card, when } from './card.js';
 import { taskForm } from './form.js';
 import { peoplePanel } from './people.js';
 import { createStore } from './store.js';
+import { createLocal, deviceDb, memoryDb } from './local.js';
 import { sheetsApi } from './sheets.js';
 import { demoApi, DEMO_ME } from './demo.js';
 import * as google_ from './google.js';
@@ -24,6 +25,8 @@ let session = demo ? null : store.get('session');
 let api, board, repo, me;
 let tasks = [], choices = BASE_CHOICES, readOnly = false;
 let writes = 0, revision = 0;
+let waiting = 0, unreachable = false; // changements pas encore envoyés ; dernière tentative sans réseau
+const db = demo ? memoryDb() : deviceDb();
 const ui = { tab: 'home', day: formatDate(new Date()), person: '', sort: 'due', showDone: false, query: '', pages: {} };
 
 const signedIn = () => session && session.expires > Date.now();
@@ -31,6 +34,16 @@ const token = () => {
   if (signedIn()) return session.token;
   throw Object.assign(new Error('Ta connexion Google a expiré.'), { status: 401 });
 };
+// Jeton refusé avant son heure : la session est tenue pour expirée, ce qui fait proposer « Reconnecter ».
+const googleApi = () => sheetsApi(token, async (...args) => {
+  const response = await fetch(...args);
+  if (response.status === 401 && session) {
+    session = { ...session, expires: 0 };
+    store.set('session', session);
+    render();
+  }
+  return response;
+});
 const userKey = (name) => `${name}.${demo ? 'demo' : session.email}`;
 
 // ---------- Thème ----------
@@ -68,24 +81,47 @@ function friendly(error) {
   if (error.status === 401) return 'Ta connexion Google a expiré. Reconnecte-toi.';
   if (error.status === 403) return 'Google refuse : tu n\'as pas le droit de modifier cette feuille.';
   if (error.status === 404) return 'Feuille introuvable, ou pas partagée avec ce compte. Choisis-la de nouveau.';
+  if (error instanceof TypeError) return 'Pas de réseau pour joindre Google.';
   return error.message;
 }
 
 // ---------- Données ----------
+function boardStore(id) {
+  const email = demo ? 'demo@exemple' : session.email;
+  return createLocal({ remote: createStore(api, id, { email }), db, key: `${email}.${id}`, email, onNotice: toast });
+}
+
+function show(data) {
+  tasks = data.tasks;
+  choices = withMe(data.choices);
+  waiting = data.pending;
+  render();
+}
+
+// Reprend la copie de l'appareil, sauf si une modification est en train de se faire.
+async function adopt() {
+  const current = repo, asked = revision;
+  const view = await current?.cached();
+  if (view && current === repo && asked === revision && !writes) show(view);
+}
+
 async function refresh({ quiet = false } = {}) {
-  if (!repo || writes) return;
-  const asked = revision;
+  if (!repo || writes) return null;
+  const current = repo, asked = revision;
   try {
-    const data = await repo.load();
-    if (asked !== revision) return; // une modification est arrivée pendant la lecture
-    tasks = data.tasks;
-    choices = withMe(data.choices);
-    render();
+    const data = await current.load();
+    if (asked !== revision || current !== repo) return null; // une modification est arrivée pendant la lecture
+    unreachable = false;
+    show(data);
     if (!quiet) toast('À jour');
     await catchUp();
+    return data;
   } catch (error) {
-    if (error.status === 401) return showWelcome(friendly(error));
-    toast(friendly(error));
+    if (error instanceof TypeError) unreachable = true;
+    if (!quiet || !(error instanceof TypeError || error.status === 401)) toast(friendly(error));
+    await adopt();
+    render();
+    return null;
   }
 }
 
@@ -97,7 +133,7 @@ async function catchUp() {
   writes++;
   revision++;
   try {
-    const created = await current.catchUp(tasks);
+    const created = await current.catchUp();
     if (created.length && current === repo) {
       tasks.push(...created);
       render();
@@ -110,13 +146,20 @@ async function catchUp() {
 
 const withMe = (all) => (all['Assigné à'].includes(me) ? all : { ...all, 'Assigné à': [...all['Assigné à'], me] });
 
-// Reconnecter avant de taper : rien n'est perdu à l'enregistrement.
+// Les membres se gèrent en ligne seulement ; les tâches, elles, attendent sur l'appareil.
 function needsSignIn() {
-  if (demo || (session && session.expires > Date.now() + 120e3)) return false;
-  closeDialog();
-  peopleBox.close();
-  showWelcome('Ta connexion Google a expiré. Reconnecte-toi.');
+  if (demo || signedIn()) return false;
+  toast('Reconnecte-toi à Google pour gérer les membres.');
   return true;
+}
+
+async function reconnect() {
+  const before = session?.email;
+  session = await google_.signIn(config.clientId);
+  store.set('session', session);
+  if (session.email !== before || !repo) return start(); // autre compte, ou aucun tableau ouvert
+  unreachable = false;
+  await revalidate();
 }
 
 async function write(job) {
@@ -132,6 +175,7 @@ async function write(job) {
     return;
   }
   writes--;
+  await adopt();
 }
 
 // Affiché tout de suite, synchronisé ensuite. Une tâche récurrente cochée fait apparaître la suivante.
@@ -148,7 +192,6 @@ function apply(task, changes, onNext) {
 }
 
 function act(action, task) {
-  if (needsSignIn()) return;
   const changes = changesFor(action, task, me);
   const previous = Object.fromEntries(Object.keys(changes).map((k) => [k, task[k]]));
   const id = task['ID'];
@@ -181,7 +224,7 @@ function openMembers(form) {
     try {
       names = await repo.saveMember(change);
     } catch (error) {
-      throw new Error(error.status ? friendly(error) : error.message);
+      throw new Error(friendly(error));
     } finally {
       writes--;
     }
@@ -208,7 +251,6 @@ function openMembers(form) {
 }
 
 function openForm(existing) {
-  if (needsSignIn()) return;
   const lastKey = userKey(`last.${board.id}`);
   const last = { ...store.get(lastKey, {}) };
   if (!choices['Assigné à'].includes(last['Assigné à'])) delete last['Assigné à']; // membre supprimé ou renommé
@@ -234,7 +276,7 @@ function openForm(existing) {
         write(async () => {
           Object.assign(shown, await repo.create(draft), { pending: false });
           render();
-          toast(`Ajoutée : ${shown['ID']}`);
+          toast(shown.queued ? 'Gardée sur l\'appareil, envoyée dès que possible.' : `Ajoutée : ${shown['ID']}`);
         });
       }
     },
@@ -246,7 +288,7 @@ function openDetail(task) {
   const link = /^https?:\/\//i.test(task['Lien']);
   openDialog(h('div', { className: 'detail' },
     h('h2', {}, task['Tâche']),
-    h('dl', {}, COLUMNS.flatMap((c) => [h('dt', {}, c), h('dd', {}, c === 'Lien' && link ? h('a', { href: task[c], target: '_blank', rel: 'noopener noreferrer' }, task[c]) : task[c] || '—')])),
+    h('dl', {}, COLUMNS.flatMap((c) => [h('dt', {}, c), h('dd', {}, c === 'ID' && task.queued ? 'En attente d\'envoi' : c === 'Lien' && link ? h('a', { href: task[c], target: '_blank', rel: 'noopener noreferrer' }, task[c]) : task[c] || '—')])),
     task.createdBy && h('p', { className: 'hint' }, `Créée par le compte ${task.createdBy}`),
     task.modifiedBy && h('p', { className: 'hint' }, `Dernière modification : ${task.modifiedBy}`),
     h('div', { className: 'actions' },
@@ -322,6 +364,18 @@ function renderSearch() {
   return [h('input', { type: 'search', id: 'query', placeholder: 'Chercher…', 'aria-label': 'Chercher', value: ui.query, oninput: (e) => { ui.query = e.target.value; ui.pages.search = 1; fill(); } }), results];
 }
 
+function syncBanner() {
+  if (demo) return null;
+  const count = waiting ? `${waiting} changement${waiting > 1 ? 's' : ''} en attente d'envoi.` : '';
+  if (!signedIn()) {
+    if (navigator.onLine) google_.preload().catch(() => {});
+    return h('p', { className: 'banner' }, `Ta connexion Google a expiré. ${count} `,
+      h('button', { type: 'button', className: 'link', id: 'signin', onclick: (e) => busy(e.currentTarget, reconnect) }, 'Reconnecter'));
+  }
+  if (unreachable || !navigator.onLine) return h('p', { className: 'banner' }, `Hors ligne. Continue : tout partira au retour du réseau. ${count}`);
+  return count && h('p', { className: 'banner' }, count);
+}
+
 function render() {
   if (!repo) return;
   if (ui.tab === 'search' && $('query') === document.activeElement) return;
@@ -329,6 +383,7 @@ function render() {
   main.replaceChildren(...[
     demo && h('p', { className: 'banner' }, 'Mode démo : données fictives, rien n\'est envoyé à Google.'),
     readOnly && h('p', { className: 'banner' }, 'Lecture seule : cette feuille t\'est partagée sans droit de modification.'),
+    syncBanner(),
     ...content,
   ].filter(Boolean));
   $('add').hidden = readOnly;
@@ -377,9 +432,11 @@ function remember(entry) {
 
 function showBoards() {
   const known = store.get(userKey('boards'), []);
+  if (!signedIn()) google_.preload().catch(() => {});
   screen(
     h('h1', {}, 'Choisir un tableau'),
     h('p', {}, `Connecté : ${session.email}`),
+    !signedIn() && h('button', { type: 'button', className: 'primary', id: 'signin', onclick: (e) => busy(e.currentTarget, reconnect) }, 'Reconnecter'),
     ...known.map((b) => h('button', { type: 'button', className: 'ghost', onclick: (e) => busy(e.currentTarget, () => openBoard(b.id)) }, b.title)),
     h('button', { type: 'button', className: 'primary', id: 'create', onclick: (e) => busy(e.currentTarget, async () => {
       const t = templateSheets(session.name || 'Moi');
@@ -393,7 +450,25 @@ function showBoards() {
     h('button', { type: 'button', className: 'link', onclick: signOut }, 'Se déconnecter'));
 }
 
-function signOut() {
+function confirmLoss(count) {
+  return new Promise((resolve) => {
+    const answer = (yes) => { resolve(yes); closeDialog(); };
+    openDialog(h('div', {},
+      h('h2', {}, 'Se déconnecter ?'),
+      h('p', {}, `${count > 1 ? `${count} changements ne sont` : 'Un changement n\'est'} pas encore envoyé${count > 1 ? 's' : ''} à Google et sera perdu.`),
+      h('div', { className: 'actions' },
+        h('button', { type: 'button', className: 'ghost', onclick: () => answer(false) }, 'Annuler'),
+        h('button', { type: 'button', className: 'ghost danger', onclick: () => answer(true) }, 'Se déconnecter quand même'))));
+    dialog.addEventListener('close', () => resolve(false), { once: true });
+  });
+}
+
+// La copie locale part avec la session.
+async function signOut() {
+  const stores = demo ? [] : store.get(userKey('boards'), []).map((b) => boardStore(b.id));
+  const lost = (await Promise.all(stores.map((s) => s.pending()))).reduce((a, b) => a + b, 0);
+  if (lost && !await confirmLoss(lost)) return;
+  await Promise.all(stores.map((s) => s.clear()));
   store.set('session', null);
   session = null;
   closeDialog();
@@ -412,13 +487,64 @@ function askIdentity(names) {
   });
 }
 
+function showBoard(id, candidate, { title, canEdit }, data) {
+  board = { id, title };
+  repo = candidate;
+  readOnly = !canEdit;
+  ui.pages = {};
+  $('boardname').textContent = title;
+  chrome(true);
+  show(data);
+}
+
+// Après un affichage depuis l'appareil : droits, contenu et identité vérifiés auprès de Google.
+async function revalidate() {
+  const current = repo;
+  if (!current) return;
+  if (!demo && !signedIn()) return render();
+  try {
+    const info = await api.info(board.id);
+    if (current !== repo) return;
+    board = { id: board.id, title: info.title };
+    readOnly = !info.canEdit;
+    $('boardname').textContent = info.title;
+    await current.remember(info);
+    const data = await refresh({ quiet: true });
+    if (!data || current !== repo || readOnly) return;
+    const names = data.choices['Assigné à'].filter((n) => n !== UNASSIGNED);
+    if (names.length && !names.includes(me)) { // nom retiré de la liste ailleurs : on redemande
+      store.set(userKey(`me.${board.id}`), null);
+      await openBoard(board.id);
+    }
+  } catch (error) {
+    if (current !== repo) return;
+    if (error.status === 403 || error.status === 404) {
+      if (!await current.pending()) await current.clear();
+      showBoards();
+      return toast(friendly(error));
+    }
+    if (error instanceof TypeError) unreachable = true;
+    else if (error.status !== 401) toast(friendly(error));
+    render();
+  }
+}
+
 async function openBoard(id) {
+  const candidate = boardStore(id);
+  const saved = demo ? DEMO_ME : store.get(userKey(`me.${id}`));
+  const cached = await candidate.cached();
+  if (cached && saved) {
+    // La copie de l'appareil s'affiche tout de suite ; Google est consulté ensuite.
+    me = saved;
+    if (!demo) remember({ id, title: cached.title });
+    showBoard(id, candidate, cached, cached);
+    revalidate().catch((e) => toast(friendly(e)));
+    return;
+  }
+
   const info = await api.info(id);
-  const email = demo ? 'demo@exemple' : session.email;
-  const candidate = createStore(api, id, { email });
   const data = await candidate.load(); // vérifie les colonnes avant de retenir la feuille
   const names = data.choices['Assigné à'].filter((n) => n !== UNASSIGNED);
-  const saved = demo ? DEMO_ME : store.get(userKey(`me.${id}`));
   // Un nom retiré de la liste ailleurs n'est pas rajouté en silence : on redemande.
   const known = saved && (!names.length || names.includes(saved) || !info.canEdit) ? saved : null;
   me = known ?? matchName(session?.name, names);
@@ -429,15 +555,8 @@ async function openBoard(id) {
     if (info.canEdit && me !== saved) await candidate.addPerson(me); // à la première visite seulement
   }
 
-  board = { id, title: info.title };
-  repo = candidate;
-  readOnly = !info.canEdit;
-  tasks = data.tasks;
-  choices = withMe(data.choices);
-  ui.pages = {};
-  $('boardname').textContent = info.title;
-  chrome(true);
-  render();
+  await candidate.remember(info);
+  showBoard(id, candidate, info, data);
   await catchUp();
 }
 
@@ -453,13 +572,21 @@ function openSettings() {
       h('p', {}, `${session.email} — tu es « ${me} »`),
       h('a', { className: 'ghost button', href: `https://docs.google.com/spreadsheets/d/${board.id}/edit`, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir la feuille Google (pour la partager)'),
       h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); store.set(userKey('active'), null); showBoards(); } }, 'Changer de tableau'),
-      h('button', { type: 'button', className: 'ghost', onclick: () => { store.set(userKey(`me.${board.id}`), null); closeDialog(); openBoard(board.id).catch((e) => toast(friendly(e))); } }, 'Changer qui je suis'),
+      h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); changeIdentity(); } }, 'Changer qui je suis'),
       h('button', { type: 'button', className: 'ghost', onclick: signOut }, 'Se déconnecter')),
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', id: 'savekey', onclick: () => {
       store.set(userKey('key'), key.value.trim() || null);
       closeDialog();
       toast('Réglages enregistrés');
     } }, 'Enregistrer'))));
+}
+
+// Sans réseau, le nom d'avant est remis : le tableau doit rester lisible.
+function changeIdentity() {
+  const key = userKey(`me.${board.id}`);
+  const before = store.get(key);
+  store.set(key, null);
+  openBoard(board.id).catch((e) => { store.set(key, before); toast(friendly(e)); });
 }
 
 // Tirer vers le bas pour actualiser.
@@ -487,17 +614,25 @@ async function start() {
     api = demoApi();
     return openBoard('demo');
   }
-  if (!signedIn()) return showWelcome(session ? 'Ta connexion a expiré. Reconnecte-toi.' : '');
-  api = sheetsApi(token);
+  if (!session) return showWelcome('');
+  api = googleApi();
+  const expired = 'Ta connexion a expiré. Reconnecte-toi.';
   const active = store.get(userKey('active'));
-  if (!active) return showBoards();
+  if (!active) return signedIn() ? showBoards() : showWelcome(expired);
   try {
-    await openBoard(active);
+    await openBoard(active); // depuis la copie de l'appareil, même sans réseau ni connexion
   } catch (error) {
+    if (!signedIn()) return showWelcome(expired);
     showBoards();
     toast(friendly(error));
   }
 }
+
+addEventListener('online', () => { unreachable = false; refresh({ quiet: true }); });
+addEventListener('offline', () => render());
+// Google débordé ou réseau capricieux : on réessaie tant que quelque chose attend.
+setInterval(() => { if (waiting && navigator.onLine && signedIn() && !dialog.open && !document.hidden) refresh({ quiet: true }); }, 30e3);
+navigator.serviceWorker?.register('sw.js').catch(() => {});
 
 applyTheme();
 start();

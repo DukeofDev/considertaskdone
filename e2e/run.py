@@ -22,8 +22,9 @@ SPEECH = """window.SpeechRecognition = window.webkitSpeechRecognition = class {
 def shot(page, name):
     if SHOTS: page.screenshot(path=str(SHOTS / f'{name}.png'))
 
-def new_page(browser, errors, dark=False):
-    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark' if dark else 'light', locale='fr-CA')
+def new_page(browser, errors, dark=False, workers='block'):
+    # Le service worker est bloqué sauf pour son propre test : il contournerait le faux Google.
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark' if dark else 'light', locale='fr-CA', service_workers=workers)
     ctx.add_init_script(SPEECH)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -144,7 +145,7 @@ def demo(browser, errors):
 class FakeGoogle:
     """Feuilles en mémoire, avec les droits de partage appliqués comme le ferait Google."""
     def __init__(self):
-        self.sheets, self.gemini_calls, self.user = {}, [], ('alex@exemple.test', 'Alex')
+        self.sheets, self.gemini_calls, self.user, self.down, self.revoked = {}, [], ('alex@exemple.test', 'Alex'), False, False
 
     def rights(self, sid):
         sheet = self.sheets.get(sid)
@@ -152,8 +153,10 @@ class FakeGoogle:
 
     def handle(self, route):
         req, url = route.request, unquote(route.request.url)
+        if self.down: return route.abort('internetdisconnected')
         def reply(body, status=200):
             route.fulfill(status=status, content_type='application/json', body=json.dumps(body), headers={'access-control-allow-origin': '*'})
+        if self.revoked: return reply({'error': {'message': 'Invalid Credentials'}}, 401)
         if 'userinfo' in url: return reply({'email': self.user[0], 'given_name': self.user[1]})
         if 'generativelanguage' in url:
             self.gemini_calls.append(req.headers.get('x-goog-api-key'))
@@ -297,11 +300,18 @@ def google(browser, errors):
     sam.reload()
     expect(sam.locator('.banner')).to_contain_text('expiré')
     sam.locator('#signin').click()
+    expect(sam.locator('.banner')).to_have_count(0)                             # reconnecté (la liste, elle, était déjà là)
     expect(sam.locator('#boardname')).to_have_text('Mes tâches')
     sam.evaluate("Date.now = ((real) => () => real() + 3600e3)(Date.now)")     # une heure plus tard, page restée ouverte
     sam.locator('#add').click()
-    expect(sam.locator('dialog form')).to_have_count(0)                        # on reconnecte AVANT de taper
+    sam.locator('input[name="Tâche"]').fill('tapée après expiration')           # rien n'est perdu : en attente
+    sam.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(sam.locator('#toast')).to_contain_text('Gardée sur l')
     expect(sam.locator('.banner')).to_contain_text('expiré')
+    assert len(tasks) == 4, tasks
+    sam.locator('#signin').click()
+    expect(sam.locator('.banner')).to_have_count(0)
+    assert len(tasks) == 5 and tasks[4][1] == 'tapée après expiration' and tasks[4][0] == 'T-004', tasks
 
     fake.sheets['feuille1']['access']['sam@exemple.test'] = 'reader'
     sam.reload()
@@ -318,15 +328,88 @@ def google(browser, errors):
     assert fake.sheets['autre']['tabs']['Tâches'] == [['Nom', 'Prix']]
     print('OK  Google simulé : connexion, création, Gemini, partage, signature, lecture seule, mauvaise feuille, texte non exécuté')
 
+def offline(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    add(page, 'avant la coupure', 'T-001')
+    tasks = fake.sheets['feuille1']['tabs']['Tâches']
+
+    fake.down = True
+    page.reload()                                                        # ouverture sans Google
+    expect(page.locator('[data-section="mine"] .card', has_text='avant')).to_be_visible()
+    expect(page.locator('.banner')).to_contain_text('Hors ligne')
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill('écrite sans réseau')
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text('Gardée sur l')
+    page.locator('[data-section="mine"] .card', has_text='avant').locator('.check').click()
+    expect(page.locator('.banner')).to_contain_text('2 changements en attente')
+    shot(page, 'hors-ligne')
+    assert len(tasks) == 2 and tasks[1][5] == 'À faire', tasks
+
+    page.reload()                                                        # les deux changements ont survécu
+    expect(page.locator('[data-section="mine"] .card', has_text='écrite sans réseau')).to_be_visible()
+    expect(page.locator('[data-section="done"] .card', has_text='avant')).to_be_visible()
+
+    fake.down = False
+    page.evaluate("dispatchEvent(new Event('online'))")
+    expect(page.locator('.banner')).to_have_count(0)
+    assert len(tasks) == 3 and tasks[1][5] == 'Fait' and tasks[2][1] == 'écrite sans réseau' and tasks[2][0] == 'T-002', tasks
+
+    fake.down = True                                                     # sans réseau, « qui je suis » ne perd rien
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Changer qui je suis').click()
+    expect(page.locator('#toast')).to_contain_text('Pas de réseau')
+    page.reload()
+    expect(page.locator('[data-section="mine"] .card', has_text='écrite sans réseau')).to_be_visible()
+
+    fake.down, fake.revoked = False, True                                # Google retire l'accès avant l'heure prévue
+    page.reload()
+    expect(page.locator('#signin')).to_have_text('Reconnecter')
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Changer de tableau').click()
+    expect(page.locator('#signin')).to_have_text('Reconnecter')          # aussi sur la liste des tableaux
+    fake.revoked = False
+    page.locator('#signin').click()
+    expect(page.locator('#signin')).to_have_count(0)
+    page.get_by_role('button', name='Mes tâches').click()
+    expect(page.locator('#boardname')).to_have_text('Mes tâches')
+
+    fake.down = True                                                     # se déconnecter prévient d'abord
+    page.reload()
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill('pas encore partie')
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('.banner')).to_contain_text('1 changement en attente')
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Se déconnecter').click()
+    expect(page.locator('#dialog')).to_contain_text('pas encore envoyé')
+    page.locator('#dialog').get_by_role('button', name='Annuler').click()
+    expect(page.locator('#boardname')).to_have_text('Mes tâches')
+    print('OK  sans réseau : ouverture, ajout, coche, reprise après rechargement, envoi sans doublon, déconnexion prudente')
+
+def installed(browser, errors):
+    page = new_page(browser, errors, workers='allow')
+    page.goto(URL + '?demo')
+    page.evaluate('navigator.serviceWorker.ready')
+    page.context.set_offline(True)
+    page.reload()
+    expect(page.locator('.card').first).to_be_visible()
+    print('OK  la page se rouvre sans réseau (service worker)')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
     demo(browser, errors)
     google(browser, errors)
     overdue_recurrence(browser, errors)
+    offline(browser, errors)
+    installed(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.
-unexpected = [e for e in errors if not re.search(r'status of 40[03]', e)]
+unexpected = [e for e in errors if not re.search(r'status of 40[013]|net::ERR_INTERNET_DISCONNECTED', e)]
 assert not unexpected, unexpected
 print('OK  aucune erreur JavaScript')

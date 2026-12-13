@@ -1,0 +1,49 @@
+// Garde la page sur l'appareil pour l'ouvrir sans réseau. Réseau d'abord : en ligne, rien ne vieillit.
+const CACHE = 'taches-v1';
+const FILES = [
+  './', './index.html', './css/style.css', './icon.svg', './manifest.webmanifest',
+  './js/actions.js',
+  './js/app.js',
+  './js/card.js',
+  './js/config.js',
+  './js/dates.js',
+  './js/demo.js',
+  './js/dom.js',
+  './js/effects.js',
+  './js/form.js',
+  './js/gemini.js',
+  './js/google.js',
+  './js/local.js',
+  './js/members.js',
+  './js/memory.js',
+  './js/people.js',
+  './js/schema.js',
+  './js/sheets.js',
+  './js/store.js',
+  './js/themes.js',
+  './js/views.js',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+
+// Seulement les fichiers de la page : les appels à Google passent sans être gardés.
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== location.origin) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const response = await fetch(event.request);
+      if (response.ok) cache.put(event.request, response.clone());
+      return response;
+    } catch (error) {
+      const kept = await cache.match(event.request, { ignoreSearch: true });
+      if (kept) return kept;
+      throw error;
+    }
+  })());
+});
