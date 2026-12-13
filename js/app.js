@@ -383,7 +383,7 @@ function showBoards() {
     ...known.map((b) => h('button', { type: 'button', className: 'ghost', onclick: (e) => busy(e.currentTarget, () => openBoard(b.id)) }, b.title)),
     h('button', { type: 'button', className: 'primary', id: 'create', onclick: (e) => busy(e.currentTarget, async () => {
       const t = templateSheets(session.name || 'Moi');
-      const id = await api.create('Mes tâches', { [TASKS_TAB]: t.tasks, [SCHEMA_TAB]: t.schema });
+      const id = await api.create('ConsiderTaskDone', { [TASKS_TAB]: t.tasks, [SCHEMA_TAB]: t.schema });
       await openBoard(id);
     }) }, 'Créer mon tableau'),
     h('button', { type: 'button', className: 'ghost', id: 'pick', onclick: (e) => busy(e.currentTarget, async () => {
