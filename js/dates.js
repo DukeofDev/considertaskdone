@@ -21,6 +21,24 @@ export function nextOccurrence(due, frequency) {
   return `${formatDate(new Date(d.getFullYear(), d.getMonth() + months, Math.min(d.getDate(), lastDay)))}${m[2] ?? ''}`;
 }
 
+// Sans heure, une échéance ne passe qu'après sa journée.
+export const hasPassed = (due, now) => due < (due.length > 10 ? formatDateTime(now) : formatDate(now));
+
+// Première occurrence après `due` qui n'est pas déjà passée : les occurrences manquées ne s'empilent pas.
+export function upcomingOccurrence(due, frequency, now = new Date()) {
+  let next = nextOccurrence(due, frequency);
+  while (next && hasPassed(next, now)) next = nextOccurrence(next, frequency);
+  return next;
+}
+
+// `other` tombe-t-elle sur une des dates suivantes de la série partie de `due` ?
+export function isLaterOccurrence(due, frequency, other) {
+  const day = other.slice(0, 10);
+  let next = nextOccurrence(due, frequency);
+  while (next && next.slice(0, 10) < day) next = nextOccurrence(next, frequency);
+  return day !== '' && next.slice(0, 10) === day;
+}
+
 export function weekDays(iso) {
   const d = toDate(iso);
   const monday = shift(d, -((d.getDay() + 6) % 7));

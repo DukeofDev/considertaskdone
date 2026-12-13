@@ -1,9 +1,15 @@
 // Lecture et écriture d'un tableau. Les lignes se retrouvent par ID ; rien n'est jamais effacé.
 import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices } from './schema.js';
-import { formatDateTime, nextOccurrence } from './dates.js';
+import { formatDateTime, hasPassed, upcomingOccurrence, isLaterOccurrence } from './dates.js';
 
 const col = (i) => String.fromCharCode(65 + i);
 const at = (range) => `'${TASKS_TAB}'!${range}`;
+
+const toTask = (r, marks) => ({ ...rowToTask(r), createdBy: r[21] ?? '', modifiedBy: r[22] ?? '', source: marks ? r[23] ?? '' : '' });
+
+// La série continue-t-elle déjà ? Lien en colonne X, ou même tâche à une date suivante de la série.
+const hasSuccessor = (tasks, task) => tasks.some((t) => t.source === task['ID']
+  || (t['Tâche'] === task['Tâche'] && t['Fréquence'] === task['Fréquence'] && isLaterOccurrence(task['Échéance'], task['Fréquence'], t['Échéance'])));
 
 export function createStore(api, sheetId, { email, now = () => new Date() }) {
   let queue = Promise.resolve();
@@ -54,7 +60,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     }
     await api.insert(sheetId, TASKS_TAB, rowNumber, line);
     await keepIdUnique(task, state.signs);
-    return { ...task, createdBy: state.signs ? email : '', modifiedBy: '' };
+    return { ...task, createdBy: state.signs ? email : '', modifiedBy: '', source: state.marks ? source : '' };
   }
 
   // Deux ajouts simultanés : la ligne du bas garde l'ID, l'autre en prend un neuf.
@@ -70,17 +76,15 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     }
   }
 
-  // Appelé au passage à « Fait ». Une seule occurrence suivante par tâche.
+  // La prochaine occurrence d'une tâche récurrente. Une seule suivante par tâche.
   async function followUp(done, state) {
     if (done['Récurrente ?'] !== 'Oui') return null;
-    const due = nextOccurrence(done['Échéance'], done['Fréquence']);
+    const due = upcomingOccurrence(done['Échéance'], done['Fréquence'], now());
     const end = /^\d{4}-\d{2}-\d{2}/.exec(done['Fin de récurrence'])?.[0];
     if (!due || (end && due.slice(0, 10) > end)) return null;
 
-    const exists = (await readRows()).some((r) => (state.marks
-      ? r[23] === done.ID
-      : r[1] === done['Tâche'] && r[4] === due && r[7] === done['Fréquence']));
-    if (exists) return null;
+    const all = (await readRows()).filter((r) => r[1]).map((r) => toTask(r, state.marks));
+    if (hasSuccessor(all, done)) return null;
 
     const next = await add({ ...done, 'Statut': 'À faire', 'Terminé le': '', 'Échéance': due }, state, done.ID);
     if (state.marks) {
@@ -99,14 +103,14 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
   return {
     async load() {
       const rows = await api.get(sheetId, at('A1:X'));
-      checkHeader(rows[0]);
+      const { marks } = checkHeader(rows[0]);
       let choices = BASE_CHOICES;
       try {
         choices = parseChoices(await api.get(sheetId, `'${SCHEMA_TAB}'!A1:F200`));
       } catch (error) {
         if (error.status !== 400) throw error; // onglet Schéma absent : listes par défaut
       }
-      const tasks = rows.slice(1).filter((r) => r[0]).map((r) => ({ ...rowToTask(r), createdBy: r[21] ?? '', modifiedBy: r[22] ?? '' }));
+      const tasks = rows.slice(1).filter((r) => r[0]).map((r) => toTask(r, marks));
       return { tasks, choices };
     },
 
@@ -126,6 +130,20 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     }),
 
     create: (draft) => serial(async () => add(draft, await prepare())),
+
+    // Échéance passée : la suivante apparaît, que la tâche soit cochée ou non.
+    catchUp: (tasks) => serial(async () => {
+      const late = tasks.filter((t) => t['Récurrente ?'] === 'Oui' && t['Statut'] !== 'Annulé'
+        && t['Échéance'] && hasPassed(t['Échéance'], now()) && !hasSuccessor(tasks, t));
+      if (!late.length) return [];
+      const state = await prepare();
+      const created = [];
+      for (const task of late) {
+        const next = await followUp(task, state);
+        if (next) created.push(next);
+      }
+      return created;
+    }),
 
     update: (id, changes) => serial(async () => {
       const state = await prepare();

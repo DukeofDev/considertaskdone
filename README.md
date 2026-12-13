@@ -150,10 +150,12 @@ Le bouton 🎨 change les couleurs.
 
 Dans **Plus de détails**, mets **Récurrente ?** à « Oui » et choisis une **Fréquence** (quotidienne, hebdomadaire, aux 2 semaines, mensuelle, annuelle). Il faut aussi une date.
 
-- Quand tu coches la tâche, la suivante apparaît. La date part de l'échéance prévue, pas du jour où tu coches : une tâche du lundi 9 h cochée le mardi revient le lundi suivant à 9 h.
-- Tant qu'elle n'est pas cochée, la suivante n'est pas créée.
+- La suivante apparaît quand tu coches la tâche, **ou** quand son échéance est passée, même si tu ne l'as pas cochée. La date part de l'échéance prévue : une tâche du lundi 9 h revient le lundi suivant à 9 h.
+- Une tâche non cochée reste dans **En retard**. Tu peux la cocher ou la supprimer : la suivante reste.
+- L'outil n'a pas de serveur : la suivante se crée quand quelqu'un ouvre la page (ou l'actualise). Après plusieurs semaines sans l'ouvrir, une seule tâche à venir est créée, pas toutes celles manquées.
+- **Pour arrêter la série :** supprime la prochaine (celle à venir), ou mets-y **Récurrente ?** à « Non ».
 - **Fin de récurrence** : aucune tâche n'est créée après cette date.
-- Décocher puis recocher ne crée pas de doublon. Si tu avais coché par erreur, la suivante reste dans la liste.
+- Cocher, décocher puis recocher ne crée pas de doublon. Si tu avais coché par erreur, la suivante reste dans la liste.
 
 ---
 
@@ -193,7 +195,7 @@ Pour retirer l'accès, retire la personne du partage dans Google.
 ## Ce que l'outil ne fait pas (encore)
 
 - Aucune notification ni rappel sonore.
-- Cocher une tâche récurrente ailleurs (directement dans la feuille) ne crée pas la suivante.
+- Cocher une tâche récurrente ailleurs (directement dans la feuille) ne crée la suivante qu'à la prochaine ouverture de la page, une fois l'échéance passée.
 - Il faut une connexion Internet.
 
 ---

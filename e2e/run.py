@@ -204,6 +204,25 @@ def add(page, title, expected):
     page.get_by_role('button', name='Ajouter', exact=True).click()
     expect(page.locator('#toast')).to_contain_text(f'Ajoutée : {expected}')
 
+def overdue_recurrence(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    expect(page.locator('#boardname')).to_have_text('Mes tâches')
+    tasks = fake.sheets['feuille1']['tabs']['Tâches']
+    row = [''] * 21
+    for i, v in {0: 'T-001', 1: 'Sortir les bacs', 4: '2020-01-06 09:00', 5: 'À faire', 6: 'Oui', 7: 'Hebdomadaire', 3: 'Alex', 9: 'Alex'}.items(): row[i] = v
+    tasks.append(row)                                                   # pas cochée, échéance passée
+    page.reload()
+    expect(page.locator('[data-section="overdue"] .card', has_text='bacs')).to_be_visible()
+    expect(page.locator('[data-section="mine"] .card', has_text='bacs')).to_have_count(1)
+    assert len(tasks) == 3 and tasks[2][23] == 'T-001' and tasks[1][5] == 'À faire', tasks
+    page.reload()
+    expect(page.locator('[data-section="mine"] .card', has_text='bacs')).to_have_count(1)
+    assert len(tasks) == 3, tasks
+    print('OK  récurrence sans cocher : la suivante apparaît une seule fois')
+
 def google(browser, errors):
     fake = FakeGoogle()
     alex = visitor(browser, errors, fake)
@@ -281,6 +300,7 @@ with sync_playwright() as p:
     errors = []
     demo(browser, errors)
     google(browser, errors)
+    overdue_recurrence(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.

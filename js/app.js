@@ -81,10 +81,30 @@ async function refresh({ quiet = false } = {}) {
     choices = withMe(data.choices);
     render();
     if (!quiet) toast('À jour');
+    await catchUp();
   } catch (error) {
     if (error.status === 401) return showWelcome(friendly(error));
     toast(friendly(error));
   }
+}
+
+// Les tâches récurrentes dont l'échéance est passée font apparaître la suivante, cochées ou non.
+// Pas par write() : son rattrapage d'erreur relance refresh(), qui nous rappellerait en boucle.
+async function catchUp() {
+  if (readOnly) return;
+  const current = repo;
+  writes++;
+  revision++;
+  try {
+    const created = await current.catchUp(tasks);
+    if (created.length && current === repo) {
+      tasks.push(...created);
+      render();
+    }
+  } catch (error) {
+    toast(`La prochaine tâche récurrente n'a pas été créée. ${friendly(error)}`);
+  }
+  writes--;
 }
 
 const withMe = (all) => (all['Assigné à'].includes(me) ? all : { ...all, 'Assigné à': [...all['Assigné à'], me] });
@@ -365,6 +385,7 @@ async function openBoard(id) {
   $('boardname').textContent = info.title;
   chrome(true);
   render();
+  await catchUp();
 }
 
 function openSettings() {
