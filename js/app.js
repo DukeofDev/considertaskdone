@@ -10,6 +10,7 @@ import { demoApi, DEMO_ME } from './demo.js';
 import * as google_ from './google.js';
 import { interpret } from './gemini.js';
 import { syncMirror, calendarApi } from './mirror.js';
+import { syncAlarms, cancelAlarms } from './alarms.js';
 import * as views from './views.js';
 import { changesFor, validate, defaults, REMEMBERED } from './actions.js';
 import { COLUMNS, UNASSIGNED, BASE_CHOICES, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName } from './schema.js';
@@ -86,12 +87,33 @@ function friendly(error) {
   return error.message;
 }
 
+// ---------- Alarmes du téléphone (appli Android seulement) ----------
+const alarmsPlugin = () => (window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.LocalNotifications : null);
+let alarmQueue = Promise.resolve();
+
+// Suit la copie de l'appareil : les tâches pas encore envoyées sonnent aussi.
+function ring() {
+  const plugin = alarmsPlugin();
+  if (!plugin || demo) return;
+  alarmQueue = alarmQueue
+    .then(() => (board && session ? syncAlarms(plugin, tasks.map((t) => ({ ...t })), { me, board: board.id }) : null))
+    .catch((error) => toast(`Alarmes non programmées. ${error.message}`));
+}
+
+async function silence() {
+  const plugin = alarmsPlugin();
+  if (!plugin) return;
+  alarmQueue = alarmQueue.then(() => cancelAlarms(plugin)).catch(() => {});
+  await alarmQueue;
+}
+
 // ---------- Miroir Google Agenda ----------
 const mirrorOn = () => !demo && Boolean(session) && store.get(userKey('agenda'), false);
 let mirrorQueue = Promise.resolve();
 
 // Un passage à la fois ; chacun part de l'état le plus récent des tâches.
 function mirror({ off = false } = {}) {
+  ring();
   mirrorQueue = mirrorQueue.then(async () => {
     if (!repo || !signedIn() || !navigator.onLine || (!off && (unreachable || !mirrorOn() || !session.calendar))) return false;
     try {
@@ -583,6 +605,7 @@ async function signOut() {
   await Promise.all(stores.map((s) => s.clear()));
   store.set('session', null);
   session = null;
+  await silence();
   closeDialog();
   showWelcome();
 }

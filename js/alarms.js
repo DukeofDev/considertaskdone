@@ -1,0 +1,64 @@
+// Alarmes de l'appli Android : chaque appareil sonne pour les tâches assignées au compte connecté. Aucun serveur.
+import { isOpen } from './actions.js';
+import { dueDate, reminders } from './mirror.js';
+
+const APP = 'considertaskdone';
+const MAX = 200; // Android plafonne les alarmes en attente : on garde les plus proches.
+
+// Identifiant entier sur 31 bits : même tâche, même heure, même texte → même alarme, rien à reprogrammer.
+function alarmId(text) {
+  let hash = 2166136261;
+  for (const char of text) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
+  return (hash >>> 1) || 1;
+}
+
+const when = (date) => date.toLocaleString('fr-CA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export function desiredAlarms(tasks, { me, board, now = new Date() }) {
+  return tasks.flatMap((task) => {
+    const due = dueDate(task);
+    if (!due || !isOpen(task) || task['Assigné à'] !== me) return [];
+    return reminders(task).map(({ minutes }) => ({ task, due, at: new Date(due.getTime() - minutes * 60000) }));
+  })
+    .filter(({ at }) => at > now)
+    .sort((a, b) => a.at - b.at)
+    .slice(0, MAX)
+    .map(({ task, due, at }) => {
+      const title = task['Tâche'];
+      const body = `Prévue : ${when(due)}`;
+      return {
+        id: alarmId([board, task['ID'], at.toISOString(), title, body].join('|')),
+        channelId: 'envolee',
+        title,
+        body,
+        schedule: { at: at.toISOString(), allowWhileIdle: true },
+        extra: { app: APP, board, taskId: task['ID'] },
+      };
+    });
+}
+
+const ours = async (plugin) => (await plugin.getPending()).notifications.filter((n) => n.extra?.app === APP);
+const cancel = async (plugin, list) => {
+  if (list.length) await plugin.cancel({ notifications: list.map(({ id }) => ({ id })) });
+};
+
+async function allowed(plugin) {
+  let { display } = await plugin.checkPermissions();
+  if (display.startsWith('prompt')) ({ display } = await plugin.requestPermissions());
+  return display === 'granted';
+}
+
+// Ne touche qu'aux alarmes du tableau ouvert.
+export async function syncAlarms(plugin, tasks, context) {
+  const desired = desiredAlarms(tasks, context);
+  const pending = (await ours(plugin)).filter((n) => n.extra.board === context.board);
+  const wanted = new Set(desired.map((n) => n.id));
+  await cancel(plugin, pending.filter((n) => !wanted.has(n.id)));
+  const have = new Set(pending.map((n) => n.id));
+  const missing = desired.filter((n) => !have.has(n.id));
+  if (missing.length && await allowed(plugin)) await plugin.schedule({ notifications: missing });
+}
+
+export async function cancelAlarms(plugin) {
+  await cancel(plugin, await ours(plugin));
+}

@@ -16,18 +16,23 @@ function minutesBefore(label) {
   return m ? Math.min(Number(m[1]) * UNITS[m[2].toLowerCase()], 40320) : null;
 }
 
-function reminders(task) {
+export function reminders(task) {
   if (task['Rappel ?'] !== 'Oui') return [];
   const minutes = task['Fréquence du rappel'].split(',').map(minutesBefore).filter((n) => n !== null);
   return [...new Set(minutes.length ? minutes : [0])].sort((a, b) => a - b).slice(0, 5)
     .map((n) => ({ method: 'popup', minutes: n }));
 }
 
+// Sans heure, la tâche est prévue à 9 h.
+export function dueDate(task) {
+  const due = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/.exec(task['Échéance']);
+  return due && new Date(+due[1], due[2] - 1, +due[3], +(due[4] ?? 9), +(due[5] ?? 0));
+}
+
 export function desiredEvents(tasks, { me, board, timeZone }) {
   return tasks.flatMap((task) => {
-    const due = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}))?/.exec(task['Échéance']);
-    if (task.pending || !due || !isOpen(task) || task['Assigné à'] !== me) return [];
-    const start = new Date(+due[1], due[2] - 1, +due[3], +(due[4] ?? 9), +(due[5] ?? 0));
+    const start = dueDate(task);
+    if (task.pending || !start || !isOpen(task) || task['Assigné à'] !== me) return [];
     const end = new Date(start.getTime() + (Number(task['Durée estimée (min)']) || 30) * 60000);
     return [{
       summary: task['Tâche'],

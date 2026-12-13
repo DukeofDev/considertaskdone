@@ -580,6 +580,44 @@ def offre_agenda(browser, errors):
     expect(page.locator('#dialog')).to_be_hidden()               # proposé une seule fois
     print('OK  rappels : proposés à la première tâche datée, une seule fois')
 
+def alarmes(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.add_init_script("""
+      const pending = new Map(JSON.parse(localStorage.getItem('fauxAlarmes') || '[]'));
+      const keep = () => localStorage.setItem('fauxAlarmes', JSON.stringify([...pending]));
+      window.Capacitor = { isNativePlatform: () => true, Plugins: { LocalNotifications: {
+        checkPermissions: async () => ({ display: 'granted' }),
+        getPending: async () => ({ notifications: [...pending.values()] }),
+        schedule: async ({ notifications }) => { notifications.forEach((n) => pending.set(n.id, n)); keep(); },
+        cancel: async ({ notifications }) => { notifications.forEach((n) => pending.delete(n.id)); keep(); },
+      } } };""")
+    page.reload()
+    def alarms(count):                       # la CSP de la page interdit wait_for_function
+        for _ in range(100):
+            found = page.evaluate("JSON.parse(localStorage.getItem('fauxAlarmes') || '[]').map(([, n]) => n.title)")
+            if len(found) == count:
+                return found
+            page.wait_for_timeout(100)
+        raise AssertionError(f'{count} alarmes attendues : {found}')
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    add_dated(page, 'appeler le garage', '10:00', 'T-001')
+    page.locator('#dialog button', has_text='Plus tard').click()
+    assert alarms(1) == ['appeler le garage']
+    fake.down = True                                              # sans réseau, ça sonne quand même
+    type_dated(page, 'rapporter le colis', '11:00')
+    expect(page.locator('#toast')).to_contain_text('Gardée sur l')
+    alarms(2)
+    fake.down = False
+    page.evaluate("dispatchEvent(new Event('online'))")
+    expect(page.locator('.banner')).to_have_count(0)
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Se déconnecter').click()
+    alarms(0)
+    print('OK  alarmes natives : programmées, même sans réseau, retirées à la déconnexion')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
@@ -592,6 +630,7 @@ with sync_playwright() as p:
     agenda(browser, errors)
     micro(browser, errors)
     offre_agenda(browser, errors)
+    alarmes(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.

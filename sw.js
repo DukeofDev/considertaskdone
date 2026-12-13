@@ -3,6 +3,7 @@ const CACHE = 'taches-v1';
 const FILES = [
   './', './index.html', './css/style.css', './icon.svg', './manifest.webmanifest',
   './js/actions.js',
+  './js/alarms.js',
   './js/app.js',
   './js/card.js',
   './js/config.js',
