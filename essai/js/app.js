@@ -95,8 +95,9 @@ function mirror({ off = false } = {}) {
   mirrorQueue = mirrorQueue.then(async () => {
     if (!repo || !signedIn() || !navigator.onLine || (!off && (unreachable || !mirrorOn() || !session.calendar))) return false;
     try {
+      // L'agenda ne reçoit que ce que la feuille a déjà : les tâches en attente d'envoi attendront.
       return await syncMirror(calendarApi(token), {
-        tasks: off ? [] : tasks.filter((t) => !t.queued && !t.pending).map((t) => ({ ...t })), me, // l'agenda ne reçoit que ce que la feuille a board: board.id, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        tasks: off ? [] : tasks.filter((t) => !t.queued && !t.pending).map((t) => ({ ...t })), me, board: board.id, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
     } catch (error) {
       if (error instanceof TypeError) return false; // sans réseau : le prochain passage rattrapera
@@ -136,14 +137,23 @@ function showMirrorResult({ total, silent }) {
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: closeDialog }, 'OK'))));
 }
 
+// Proposé une seule fois, au moment où ça sert : la première tâche à soi avec une date.
+function offerAgenda(task) {
+  if (demo || !navigator.onLine || mirrorOn() || store.get(userKey('agendaOffered'), false)) return;
+  if (!task['Échéance'] || task['Rappel ?'] !== 'Oui' || task['Assigné à'] !== me) return;
+  store.set(userKey('agendaOffered'), true);
+  explainAgenda(true);
+}
+
 // Écran d'explication avant la fenêtre de Google.
-function explainAgenda() {
+function explainAgenda(offered = false) {
   google_.preload().catch((e) => toast(e.message));
   openDialog(h('div', {},
-    h('h2', {}, 'Rappels par l\'agenda'),
+    h('h2', {}, offered ? 'Veux-tu que ton téléphone te le rappelle ?' : 'Rappels par l\'agenda'),
     h('p', {}, 'L\'appli crée dans ton Google Agenda un agenda « ConsiderTaskDone » et y copie les tâches datées qui te sont assignées. Ton téléphone sonne alors pour les tâches où « Rappel ? » est à Oui.'),
     h('p', {}, 'Pour changer une tâche, fais-le ici : ce que tu modifies dans l\'agenda est remplacé. La mise à jour se fait quand l\'appli est ouverte.'),
     h('p', { className: 'hint' }, 'Google demandera de créer des agendas et de voir la liste des tiens (pour retrouver « ConsiderTaskDone »). Tes autres événements restent hors d\'accès.'),
+    offered && h('p', { className: 'hint' }, 'Tu pourras aussi le faire plus tard dans ⚙️.'),
     h('div', { className: 'actions' },
       h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, 'Plus tard'),
       h('button', { type: 'button', className: 'primary', id: 'authorize', onclick: (e) => busy(e.currentTarget, authorizeAgenda) }, 'Autoriser'))));
@@ -159,7 +169,7 @@ async function stopAgenda() {
 function agendaButtons() {
   const active = mirrorOn() && session.calendar;
   return [
-    !active && h('button', { type: 'button', className: 'ghost', id: 'agenda', onclick: explainAgenda }, mirrorOn() ? '📅 Réactiver les rappels par l\'agenda' : '📅 Rappels par l\'agenda'),
+    !active && h('button', { type: 'button', className: 'ghost', id: 'agenda', onclick: () => explainAgenda() }, mirrorOn() ? '📅 Réactiver les rappels par l\'agenda' : '📅 Rappels par l\'agenda'),
     mirrorOn() && h('button', { type: 'button', className: 'ghost', id: 'agendaoff', onclick: stopAgenda }, 'Arrêter les rappels par l\'agenda'),
   ];
 }
@@ -376,6 +386,7 @@ function openForm(existing) {
           render();
           toast(shown.queued ? 'Gardée sur l\'appareil, envoyée dès que possible.' : `Ajoutée : ${shown['ID']}`);
         });
+        offerAgenda(draft);
       }
     },
   });
