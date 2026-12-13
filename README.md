@@ -1,4 +1,4 @@
-# Tâches partagées
+# ConsiderTaskDone
 
 Une liste de tâches et de rendez-vous pour le téléphone. Tes tâches restent dans **ta** feuille Google Sheets. Tu partages la feuille avec quelqu'un, et cette personne a la même liste.
 
@@ -38,7 +38,7 @@ Ouvre chaque lien et clique sur **Activer** :
 ### 3. Préparer l'écran de connexion
 
 1. Ouvre https://console.cloud.google.com/auth/overview et clique sur **Commencer**.
-2. Nom de l'application : `Tâches partagées`. Adresse d'assistance : la tienne.
+2. Nom de l'application : `ConsiderTaskDone`. Adresse d'assistance : la tienne.
 3. Public (« Audience ») : **Externe**.
 4. Coordonnées : ton courriel. Accepte les conditions, puis **Créer**.
 5. Dans le menu **Audience**, clique sur **Publier l'application** et confirme.
@@ -98,7 +98,7 @@ Astuce : dans le menu ⋮ de Chrome, « Ajouter à l'écran d'accueil » crée u
 
 Fais **un** de ces trois choix :
 
-- **Tu commences à zéro :** touche **Créer mon tableau**. Une feuille « Mes tâches » apparaît dans ton Google Drive, déjà prête.
+- **Tu commences à zéro :** touche **Créer mon tableau**. Une feuille « ConsiderTaskDone » apparaît dans ton Google Drive, déjà prête.
 - **Tu as déjà une feuille au bon format :** touche **Choisir une feuille**, onglet **Mes feuilles**.
 - **Quelqu'un t'a partagé sa feuille :** touche **Choisir une feuille**, onglet **Partagées avec moi**.
 

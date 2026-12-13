@@ -244,6 +244,11 @@ def visitor(browser, errors, fake):
     page.goto(URL)
     return page
 
+def opened(page):
+    # « ConsiderTaskDone » est aussi le titre d'attente : c'est la section qui prouve que le tableau est chargé.
+    expect(page.locator('[data-section="mine"]')).to_be_visible()
+    expect(page.locator('#boardname')).to_have_text('ConsiderTaskDone')
+
 def add(page, title, expected):
     page.locator('#add').click()
     page.locator('input[name="Tâche"]').fill(title)
@@ -255,7 +260,7 @@ def overdue_recurrence(browser, errors):
     page = visitor(browser, errors, fake)
     page.locator('#signin').click()
     page.locator('#create').click()
-    expect(page.locator('#boardname')).to_have_text('ConsiderTaskDone')
+    opened(page)
     tasks = fake.sheets['feuille1']['tabs']['Tâches']
     row = [''] * 21
     for i, v in {0: 'T-001', 1: 'Sortir les bacs', 4: '2020-01-06 09:00', 5: 'À faire', 6: 'Oui', 7: 'Hebdomadaire', 3: 'Alex', 9: 'Alex'}.items(): row[i] = v
@@ -274,7 +279,7 @@ def google(browser, errors):
     alex = visitor(browser, errors, fake)
     alex.locator('#signin').click()
     alex.locator('#create').click()
-    expect(alex.locator('#boardname')).to_have_text('ConsiderTaskDone')
+    opened(alex)
     assert alex.evaluate('window.__scope').split() == ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/drive.file']
 
     alex.locator('#settings').click()
@@ -293,7 +298,7 @@ def google(browser, errors):
     expect(alex.locator('.title', has_text='<img')).to_have_count(1)
     assert alex.evaluate('window.__pwn') is None
     alex.reload()
-    expect(alex.locator('#boardname')).to_have_text('ConsiderTaskDone')      # session et tableau retenus
+    opened(alex)      # session et tableau retenus
 
     fake.user = ('sam@exemple.test', 'Sam')                            # pas encore partagée
     sam = visitor(browser, errors, fake)
@@ -306,7 +311,7 @@ def google(browser, errors):
     sam.locator('select[name="known"]').select_option('Autre nom')
     sam.locator('input[name="other"]').fill('Sam')
     sam.locator('#identity').click()
-    expect(sam.locator('#boardname')).to_have_text('ConsiderTaskDone')
+    opened(sam)
     add(sam, 'tâche de Sam', 'T-003')
     assert tasks[3][0] == 'T-003' and tasks[3][9] == 'Sam' and tasks[3][21] == 'sam@exemple.test', tasks[3]
     expect(sam.locator('.card', has_text='tâche de Sam').first.locator('.body')).to_have_text('tâche de Sam')   # pas de « 0 » parasite
@@ -321,7 +326,7 @@ def google(browser, errors):
     expect(sam.locator('.banner')).to_contain_text('expiré')
     sam.locator('#signin').click()
     expect(sam.locator('.banner')).to_have_count(0)                             # reconnecté (la liste, elle, était déjà là)
-    expect(sam.locator('#boardname')).to_have_text('ConsiderTaskDone')
+    opened(sam)
     sam.evaluate("Date.now = ((real) => () => real() + 3600e3)(Date.now)")     # une heure plus tard, page restée ouverte
     sam.locator('#add').click()
     sam.locator('input[name="Tâche"]').fill('tapée après expiration')           # rien n'est perdu : en attente
@@ -395,7 +400,7 @@ def offline(browser, errors):
     page.locator('#signin').click()
     expect(page.locator('#signin')).to_have_count(0)
     page.get_by_role('button', name='ConsiderTaskDone').click()
-    expect(page.locator('#boardname')).to_have_text('ConsiderTaskDone')
+    opened(page)
 
     fake.down = True                                                     # se déconnecter prévient d'abord
     page.reload()
@@ -407,7 +412,7 @@ def offline(browser, errors):
     page.get_by_role('button', name='Se déconnecter').click()
     expect(page.locator('#dialog')).to_contain_text('pas encore envoyé')
     page.locator('#dialog').get_by_role('button', name='Annuler').click()
-    expect(page.locator('#boardname')).to_have_text('ConsiderTaskDone')
+    opened(page)
     print('OK  sans réseau : ouverture, ajout, coche, reprise après rechargement, envoi sans doublon, déconnexion prudente')
 
 def gestures(browser, errors):

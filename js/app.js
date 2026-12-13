@@ -499,7 +499,7 @@ function chrome(visible) {
 function screen(...content) {
   repo = null;
   chrome(false);
-  $('boardname').textContent = 'Tâches partagées';
+  $('boardname').textContent = 'ConsiderTaskDone';
   main.replaceChildren(h('div', { className: 'welcome' }, ...content.filter(Boolean)));
 }
 
@@ -512,7 +512,7 @@ async function busy(button, job) {
 function showWelcome(message) {
   if (configured) google_.preload().catch((e) => toast(e.message));
   screen(
-    h('h1', {}, 'Tâches partagées'),
+    h('h1', {}, 'ConsiderTaskDone'),
     h('p', {}, 'Tes tâches dans ta propre feuille Google. Partage la feuille pour la partager avec d\'autres.'),
     message && h('p', { className: 'banner' }, message),
     configured
