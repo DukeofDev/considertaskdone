@@ -20,7 +20,7 @@ export function sanitize(raw, choices) {
   const pick = (value, list) => (value === UNASSIGNED ? list.find((x) => x === value) : matchName(value, list));
   for (const field of COLUMNS.filter((c) => FILLABLE.includes(c))) {
     const value = String(raw?.[field] ?? '').trim();
-    if (!value) continue;
+    if (!value || value.toLowerCase() === 'null') continue;
     if (LIST_FIELDS.includes(field)) {
       const found = pick(value, choices[field]);
       if (found) out[field] = found;
@@ -93,12 +93,16 @@ ${examples(members, choices, now)}
 Phrase : ${JSON.stringify(text)}`;
 }
 
-// Les listes fermées sont imposées par le schéma ; les autres champs peuvent rester nuls.
+// Les listes fermées sont imposées par le schéma. Tous les champs sont exigés, quitte à être nuls :
+// un champ facultatif, Gemini le saute souvent même quand la phrase le donne.
 function schema(choices) {
   const property = (f) => (LIST_FIELDS.includes(f)
     ? { type: 'STRING', format: 'enum', enum: choices[f], nullable: true }
     : { type: 'STRING', nullable: f !== 'Tâche' });
-  return { type: 'OBJECT', properties: Object.fromEntries(FILLABLE.map((f) => [f, property(f)])), required: ['Tâche'] };
+  return {
+    type: 'OBJECT', properties: Object.fromEntries(FILLABLE.map((f) => [f, property(f)])),
+    required: FILLABLE, propertyOrdering: FILLABLE,
+  };
 }
 
 export async function interpret(text, { key, choices, now = new Date(), fetch: fetchFn = (...a) => fetch(...a), models = MODELS }) {
@@ -122,7 +126,9 @@ export async function interpret(text, { key, choices, now = new Date(), fetch: f
       status = response.status;
       if (response.ok) {
         const json = await response.json();
-        const fields = sanitize(JSON.parse(json.candidates[0].content.parts[0].text), choices);
+        const answer = json.candidates[0].content.parts[0].text;
+        console.debug('Réponse Gemini', model, answer); // console du navigateur seulement
+        const fields = sanitize(JSON.parse(answer), choices);
         return { source: 'gemini', fields: { ...fallback, ...fields } };
       }
       if (status !== 404 && status !== 429 && status < 500) break;

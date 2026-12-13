@@ -100,3 +100,15 @@ test('réponse complète : les 7 champs du test d\'acceptation arrivent au formu
     'Catégorie': 'Santé', 'Rappel ?': 'Oui', 'Fréquence du rappel': '1 jour avant', 'Participants': 'Zoé',
   });
 });
+
+test('chaque champ est exigé (nul au besoin) : Gemini ne peut pas en sauter', async () => {
+  const { schema } = await sent();
+  const fields = Object.keys(schema.properties);
+  assert.deepEqual(schema.required, fields);
+  assert.deepEqual(schema.propertyOrdering, fields);
+  for (const f of fields) assert.equal(schema.properties[f].nullable, f !== 'Tâche', f);
+});
+
+test('un « null » écrit en texte ne remplit pas le champ', () => {
+  assert.deepEqual(sanitize({ 'Tâche': 'ok', 'Lieu': 'null', 'Description': 'NULL', 'Participants': 'null' }, choices), { 'Tâche': 'ok' });
+});
