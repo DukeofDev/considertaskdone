@@ -15,6 +15,7 @@ const FILES = [
   './js/form.js',
   './js/gemini.js',
   './js/google.js',
+  './js/help.js',
   './js/i18n.js',
   './js/invite.js',
   './js/local.js',

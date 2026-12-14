@@ -914,6 +914,29 @@ def confirmation(browser, errors):
     expect(ask).to_be_empty()
     print('OK  confirmation : matin ou soir, catégorie à deux sens, saisie à la main')
 
+def aide(browser, errors):
+    page = new_page(browser, errors)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.fulfill(content_type='text/javascript', body=GSI))
+    page.goto(URL)                                             # première visite : présentation en 3 écrans
+    tour = page.locator('.tour')
+    expect(tour).to_contain_text('1 / 3')
+    tour.get_by_role('button', name='Suivant').click()
+    expect(tour).to_contain_text('2 / 3')
+    tour.get_by_role('button', name='Suivant').click()
+    expect(tour).to_contain_text('3 / 3')
+    shot(page, 'presentation')
+    page.get_by_role('button', name='Aide').click()            # l'aide se lit avant même de se connecter
+    expect(page.locator('dialog[open]')).to_contain_text('matin ou soir')
+    page.locator('dialog[open]').get_by_role('button', name='Fermer').click()
+
+    page.goto(URL + '?demo')
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Aide').click()
+    for title in ['Premiers pas', 'Dictée', 'Partage', 'Dépannage']:
+        expect(page.locator('dialog[open] summary', has_text=title)).to_be_visible()
+    shot(page, 'aide')
+    print('OK  aide intégrée et présentation en 3 écrans')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
@@ -933,6 +956,7 @@ with sync_playwright() as p:
     english(browser, errors)
     frictions(browser, errors)
     confirmation(browser, errors)
+    aide(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.

@@ -65,6 +65,10 @@ details > :not(summary) { margin-top: .6rem; }
 summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 fieldset { border: 1px solid var(--line); border-radius: 10px; }
 .checks { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.tour { border: 1px solid var(--accent); border-radius: 16px; padding: .75rem 1rem; }
+.tour h2 { margin: .2rem 0; }
+.help li { margin: .4rem 0; }
+.help summary { display: list-item; font-weight: 700; padding: .5rem 0; cursor: pointer; }
 .ask:empty { display: none; }
 .ask fieldset { border: 2px solid var(--accent); border-radius: 12px; display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
 .ask legend { font-weight: 700; padding: 0 .3rem; }

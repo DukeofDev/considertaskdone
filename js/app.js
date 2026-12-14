@@ -20,6 +20,7 @@ import { celebrate, softly } from './effects.js';
 import { t, label, fieldName, getLang, locale } from './i18n.js';
 import { sheetLanguage } from './sheetlang.js';
 import { connected, sessionKeeper } from './session.js';
+import { helpPanel, tour } from './help.js';
 import { inviteFrom, inviteLink, shareSheet } from './invite.js';
 
 const demo = new URLSearchParams(location.search).has('demo');
@@ -583,12 +584,15 @@ async function busy(button, job) {
   button.disabled = false;
 }
 
+const helpButton = () => h('button', { type: 'button', className: 'ghost', onclick: () => openDialog(helpPanel({ onClose: closeDialog })) }, t('Aide'));
+
 function showWelcome(message) {
   if (configured) google_.preload().catch((e) => toast(e.message));
   screen(
     h('h1', {}, 'ConsiderTaskDone'),
     h('p', {}, t('Tes tâches dans ta propre feuille Google. Partage la feuille pour la partager avec d\'autres.')),
     message && h('p', { className: 'banner' }, message),
+    !message && !store.get('toured') && tour(), // première visite seulement
     configured
       ? h('button', { type: 'button', className: 'primary', id: 'signin', onclick: (e) => busy(e.currentTarget, async () => {
         session = await google_.signIn(config.clientId);
@@ -597,6 +601,7 @@ function showWelcome(message) {
       }) }, t('Se connecter avec Google'))
       : h('p', { className: 'banner' }, t('La connexion Google n\'est pas encore configurée (voir le README, étapes 1 et 2).')),
     h('a', { href: '?demo', className: 'ghost button' }, t('Essayer la démo')),
+    helpButton(),
     // Écrit dans l'autre langue : on doit pouvoir le lire même sans comprendre celle de l'écran.
     h('button', { type: 'button', className: 'link', id: 'lang', onclick: () => switchLanguage(getLang() === 'en' ? 'fr' : 'en') }, getLang() === 'en' ? 'Français' : 'English'));
 }
@@ -705,6 +710,7 @@ function askIdentity(names) {
 }
 
 function showBoard(id, candidate, { title, canEdit }, data) {
+  if (!demo) store.set('toured', true);
   board = { id, title };
   repo = candidate;
   readOnly = !canEdit;
@@ -789,6 +795,7 @@ function openSettings() {
       h('select', { id: 'language', onchange: (e) => switchLanguage(e.target.value) },
         option('fr', 'Français', getLang() === 'fr'), option('en', 'English', getLang() === 'en'))),
     h('button', { type: 'button', className: 'ghost', onclick: () => openMembers() }, t('👥 Membres')),
+    helpButton(),
     !demo && h('div', { className: 'stack' },
       h('p', {}, t('{email} — tu es « {me} »', { email: session.email, me })),
       ...agendaButtons(),
