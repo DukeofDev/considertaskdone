@@ -20,7 +20,7 @@ import { celebrate, softly } from './effects.js';
 import { t, label, fieldName, getLang, locale } from './i18n.js';
 import { sheetLanguage } from './sheetlang.js';
 import { connected, sessionKeeper } from './session.js';
-import { helpPanel, tour } from './help.js';
+import { helpPanel, tour, reportLink } from './help.js';
 import { inviteFrom, inviteLink, shareSheet } from './invite.js';
 
 const demo = new URLSearchParams(location.search).has('demo');
@@ -798,6 +798,7 @@ function openSettings() {
         option('fr', 'Français', getLang() === 'fr'), option('en', 'English', getLang() === 'en'))),
     h('button', { type: 'button', className: 'ghost', onclick: () => openMembers() }, t('👥 Membres')),
     helpButton(),
+    reportLink(),
     !demo && h('div', { className: 'stack' },
       h('p', {}, t('{email} — tu es « {me} »', { email: session.email, me })),
       ...agendaButtons(),

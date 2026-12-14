@@ -935,6 +935,12 @@ def aide(browser, errors):
     for title in ['Premiers pas', 'Dictée', 'Partage', 'Dépannage']:
         expect(page.locator('dialog[open] summary', has_text=title)).to_be_visible()
     shot(page, 'aide')
+    support = 'mailto:considertaskdone@gmail.com'
+    expect(page.locator('dialog[open] a[href^="mailto:"]')).to_have_attribute('href', re.compile('^' + support))
+    page.locator('dialog[open]').get_by_role('button', name='Fermer').click()
+    page.locator('#settings').click()
+    report = page.locator('dialog[open]').get_by_role('link', name='Signaler un problème')
+    expect(report).to_have_attribute('href', re.compile('^' + support + r'\?subject='))
     print('OK  aide intégrée et présentation en 3 écrans')
 
 def grand_ecran(browser, errors):

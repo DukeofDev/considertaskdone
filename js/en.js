@@ -254,4 +254,6 @@ export default {
   "Tes données restent à toi": "Your data stays yours",
   "Tout est dans ta propre feuille Google.": "Everything is in your own Google Sheet.",
   "Revoir": "See again",
+  "Signaler un problème": "Report a problem",
+  "Support au meilleur effort par courriel, sans délai garanti.": "Best-effort support by email, with no guaranteed response time.",
 };

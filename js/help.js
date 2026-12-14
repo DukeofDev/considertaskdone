@@ -2,6 +2,9 @@
 import { h } from './dom.js';
 import { t } from './i18n.js';
 
+export const SUPPORT = 'considertaskdone@gmail.com';
+export const reportLink = () => h('a', { className: 'ghost button', href: `mailto:${SUPPORT}?subject=${encodeURIComponent(`ConsiderTaskDone : ${t('Signaler un problème')}`)}` }, t('Signaler un problème'));
+
 const list = (...items) => h('ul', {}, items.map((text) => h('li', {}, text)));
 const section = (title, ...items) => h('details', {}, h('summary', {}, title), list(...items));
 
@@ -25,6 +28,7 @@ export function helpPanel({ onClose }) {
       t('Sans réseau, tes ajouts sont gardés et envoyés au retour.'),
       t('Micro bloqué : touche le champ « Tâche », puis le micro de ton clavier.'),
       t('Rappels : ⚙️ puis 📅 Rappels par l\'agenda (sur le site web).')),
+    h('p', { className: 'hint' }, t('Support au meilleur effort par courriel, sans délai garanti.'), ' ', h('a', { href: `mailto:${SUPPORT}` }, SUPPORT)),
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: onClose }, t('Fermer'))));
 }
 
