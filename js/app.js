@@ -26,7 +26,7 @@ import { t, label, fieldName, getLang, locale } from './i18n.js';
 import { sheetLanguage } from './sheetlang.js';
 import { connected, sessionKeeper } from './session.js';
 import { helpPanel, reportLink } from './help.js';
-import { helpDot, openTour } from './guide.js';
+import { helpDot, openTour, tourPreview } from './guide.js';
 import { createLicense } from './license.js';
 import { inviteFrom, inviteDetails, inviteFromUrl, inviteLink, inAppBrowser, intentLink, sendInvite, copyLink, shareSheet } from './invite.js';
 import { welcomeSteps, confirmSteps, otherAppSteps, joinedPanel, progress, joinHelp } from './join.js';
@@ -884,16 +884,22 @@ function render() {
 
 // ---------- Écrans de départ ----------
 function chrome(visible) {
-  if (visible) document.body.classList.remove('bare'); // tableau ouvert juste après la connexion : l'en-tête revient
+  if (visible) leaveLogin(); // tableau ouvert juste après la connexion : l'en-tête revient
   for (const id of ['tabs', 'add', 'settings', 'refresh']) $(id).hidden = !visible;
 }
 
-// `bare` : l'écran de connexion, sans en-tête.
+// `bare` : l'écran de connexion, sans en-tête. `login` : ses couleurs sont celles de la marque, toujours sombres.
+function leaveLogin() {
+  if (!document.body.classList.contains('login')) return;
+  document.body.classList.remove('bare', 'login');
+  applyTheme(); // la barre du téléphone reprend l'apparence choisie
+}
+
 function screen(...content) {
   if (license.blocked() && !content[0]?.matches?.('.paywall')) return; // essai terminé : rien ne recouvre l'écran d'achat
   onBoard = false;
   chrome(false);
-  document.body.classList.remove('bare');
+  leaveLogin();
   $('boardname').textContent = 'ConsiderTaskDone';
   delete main.dataset.view;
   main.replaceChildren(h('div', { className: 'welcome' }, ...content.filter(Boolean)));
@@ -913,22 +919,23 @@ function showWelcome(message) {
   if (configured) google_.preload().catch((e) => toast(e.message));
   screen(
     h('div', { className: 'brand' },
-      h('img', { src: 'icons/icon-512.png', alt: '', width: 112, height: 112 }),
+      h('img', { src: 'icons/sceau.png', alt: '', width: 136, height: 136 }),
       h('h1', {}, 'ConsiderTaskDone'),
       h('p', {}, t('Tes tâches dans ta propre feuille Google. Partage la feuille pour la partager avec d\'autres.'))),
     message && h('p', { className: 'banner' }, message),
+    tourPreview(),
     configured
       ? h('button', { type: 'button', className: 'primary', id: 'signin', onclick: (e) => busy(e.currentTarget, async () => {
         session = await google_.signIn(config.clientId);
         store.set('session', session);
         await start();
-      }) }, t('Se connecter avec Google'))
+      }) }, h('i', { className: 'gmark', 'aria-hidden': 'true' }), h('span', {}, t('Se connecter avec Google')))
       : h('p', { className: 'banner' }, t('La connexion Google n\'est pas encore configurée (voir le README, étapes 1 et 2).')),
-    h('a', { href: '?demo', className: 'ghost button' }, icon('play'), t('Essayer la démo')),
-    helpButton(),
+    h('a', { href: '?demo', className: 'ghost button', id: 'demo' }, icon('play'), h('span', {}, t('Essayer la démo'))),
     // Écrit dans l'autre langue : on doit pouvoir le lire même sans comprendre celle de l'écran.
     h('button', { type: 'button', className: 'link', id: 'lang', onclick: () => switchLanguage(getLang() === 'en' ? 'fr' : 'en') }, getLang() === 'en' ? 'Français' : 'English'));
-  document.body.classList.add('bare');
+  document.body.classList.add('bare', 'login');
+  document.querySelector('meta[name=theme-color]').content = NEUTRAL.dark.bg;
 }
 
 function remember(entry) {

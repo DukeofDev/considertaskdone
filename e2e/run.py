@@ -2160,9 +2160,25 @@ def aide(browser, errors):
     page.goto(URL)                                             # rien d'imposé à la connexion
     expect(page.locator('#signin')).to_be_visible()
     expect(page.locator('dialog[open]')).to_have_count(0)
-    page.get_by_role('button', name='Aide', exact=True).click()   # le guide se voit avant même de se connecter
-    etape(page, 1, ETAPES[0]).get_by_role('button', name='Passer').click()
-    expect(page.locator('#guide[open]')).to_have_count(0)
+    expect(page.get_by_role('button', name='Aide', exact=True)).to_have_count(0)   # à la place du « ? » : l'appli en images
+    peek = page.locator('.peek')
+    expect(peek.locator('.peek-title')).to_have_text(ETAPES[0])
+    assert animated(page, '.peek .scene') > 0
+    for titre in ETAPES[1:5]:
+        peek.get_by_role('button', name=titre).click()
+        expect(peek.locator('.peek-title')).to_have_text(titre)
+        expect(peek.locator('.scene')).to_be_visible()
+    peek.get_by_role('button', name=ETAPES[0]).click()
+    page.wait_for_timeout(5600)                                   # choisi à la main : ne défile plus
+    expect(peek.locator('.peek-title')).to_have_text(ETAPES[0])
+    expect(peek.get_by_role('button', name=ETAPES[5])).to_have_count(0)
+    for size in [(360, 640), (390, 844)]:                         # la connexion reste à portée sans défiler
+        page.set_viewport_size({'width': size[0], 'height': size[1]})
+        box = page.locator('#demo').bounding_box()
+        assert box['y'] + box['height'] <= size[1], f'{size} : {box}'
+        shot(page, f'connexion-{size[1]}')
+    page.reload()
+    expect(page.locator('.peek-title')).to_have_text(ETAPES[1], timeout=8000)   # sinon, ça tourne seul
 
     page.goto(URL + '?demo')
     expect(page.locator('.card').first).to_be_visible()
@@ -2220,7 +2236,7 @@ def aide(browser, errors):
     appli = visitor(browser, errors, FakeGoogle())              # dans l'appli Android, c'est le téléphone qui sonne
     appli.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
     appli.add_init_script(ANDROID)
-    appli.reload()
+    appli.goto(URL + '?demo')
     appli.get_by_role('button', name='Aide', exact=True).click()
     for n in range(5):
         appli.locator('#guide').get_by_role('button', name='Suivant').click()

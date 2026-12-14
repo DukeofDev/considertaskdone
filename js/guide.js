@@ -93,6 +93,31 @@ const tour = (inApp) => [
   }),
 ];
 
+// Écran de connexion : l'appli en images avant même de se connecter, une scène de la visite à la fois.
+// Les rappels n'y sont pas. Ça tourne seul ; choisir un point arrête le défilement.
+export function tourPreview() {
+  const steps = tour(false).slice(0, 5);
+  const stage = el('peek-stage');
+  const caption = h('p', { className: 'peek-title' });
+  const dots = steps.map((step, i) => h('button', { type: 'button', 'aria-label': step().title, onclick: () => { clearInterval(timer); go(i); } }, h('i')));
+  const box = el('peek', stage, caption, h('div', { className: 'peek-dots' }, dots));
+  let at = 0;
+  let timer;
+  function go(step) {
+    at = step;
+    const { title, scene } = steps[at]();
+    scene.setAttribute('aria-hidden', 'true'); // le titre dit la même chose
+    stage.replaceChildren(scene);
+    caption.textContent = title;
+    dots.forEach((dot, i) => dot.setAttribute('aria-current', String(i === at)));
+  }
+  go(0);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    timer = setInterval(() => (box.isConnected ? go((at + 1) % steps.length) : clearInterval(timer)), 5000);
+  }
+  return box;
+}
+
 // Une seule fenêtre, par-dessus tout : un formulaire à moitié rempli reste intact dessous.
 let box = null;
 function show(content) {

@@ -212,6 +212,36 @@ p.sheettag { display: flex; margin: 0; color: var(--muted); overflow-wrap: anywh
 .brand { display: flex; flex-direction: column; align-items: center; gap: var(--s4); margin: auto 0; }
 .brand img { width: 7rem; height: 7rem; border-radius: var(--r-modal); }
 .brand p { max-width: 22rem; margin: 0; color: var(--muted); }
+/* Écran de connexion : écran « marque », sombre et menthe même si l'apparence choisie est claire. */
+body.login { --bg: #141518; --surface: #1c1f22; --card: #222428; --elevated: #292c30; --text: #f5f5f5; --muted: #c4c7cc; --line: #35393e; --accent: #7fe4b3; --accent-press: #68cfa0; --on-accent: #102019; color-scheme: dark; background: var(--bg); color: var(--text); }
+body.login::before, body.login::after { content: ''; position: fixed; z-index: -1; pointer-events: none; width: min(62vw, 17rem); aspect-ratio: 5 / 3; background: no-repeat center / 100% 100%; }
+body.login::before { top: 0; left: 0; background-image: url('../icons/vague-haut.svg'); }
+body.login::after { bottom: 0; right: 0; width: min(90vw, 26rem); background-image: url('../icons/vague-bas.svg'); }
+.login .welcome { gap: var(--s3); max-width: 26rem; margin: 0 auto; }
+.bare.login .welcome { justify-content: center; padding-top: calc(var(--s4) + var(--safe-top)); }
+.login .brand { gap: var(--s2); margin: 0 0 var(--s2); }
+.login .brand img { width: 8.5rem; height: 8.5rem; border-radius: 0; filter: drop-shadow(0 0 1.75rem #7fe4b359); }
+.login .brand h1 { font-size: clamp(1.75rem, 9vw, 2.25rem); letter-spacing: -.01em; }
+.login .brand h1::after { content: ''; display: block; width: 9rem; height: .5rem; margin: .1rem auto 0; border-top: 3px solid var(--accent); border-radius: 50%; }
+.login .brand p { color: var(--text); }
+.login #signin, .login #demo { min-height: 3.5rem; border-radius: 99px; gap: var(--s4); font-size: 1.0625rem; font-weight: 700; flex: none; }
+.login #signin { box-shadow: 0 0 1.5rem #7fe4b340; }
+.login #demo { border: 2px solid #ffffff66; background: #ffffff0d; }
+.login #signin span, .login #demo span { padding-left: var(--s4); border-left: 1px solid; }
+.gmark { width: 1.5rem; height: 1.5rem; flex: none; background: currentColor; mask: url('../icons/google-g.svg') center / contain no-repeat; }
+.login #lang { align-self: center; color: var(--text); }
+.peek { display: flex; flex-direction: column; gap: var(--s1); margin-bottom: var(--s2); }
+.peek .scene { height: 9rem; text-align: left; }
+.peek .voice, .peek .swipe, .peek .screen, .peek .share { text-align: initial; }
+.peek-title { margin: 0; font-weight: 600; }
+.peek-dots { display: flex; justify-content: center; }
+.peek-dots button { min-height: 2.75rem; min-width: 2rem; padding: 0; border: 0; background: none; }
+.peek-dots i { width: .5rem; height: .5rem; border-radius: 99px; background: var(--line); transition: width .25s var(--spring), background-color .2s; }
+.peek-dots [aria-current=true] i { width: 1.4rem; background: var(--accent); }
+/* Petit écran : tout doit rester à portée, sans défiler. */
+@media (max-height: 52rem) { .login .brand img { width: 6.5rem; height: 6.5rem; } .peek .scene { zoom: .8; } }
+@media (max-height: 42rem) { .login .brand img { width: 4.5rem; height: 4.5rem; } .login .brand h1::after { display: none; } .peek .scene { zoom: .65; } .login #signin, .login #demo { min-height: var(--control); } }
+
 :root { --shadow: 0 1px 2px #0000000f, 0 4px 12px #00000012; --spring: cubic-bezier(.34, 1.56, .64, 1); } /* scènes des guides */
 dialog[open] { animation: rise .2s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
