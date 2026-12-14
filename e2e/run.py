@@ -115,7 +115,7 @@ def demo(browser, errors):
 
     page.locator('#add').click()                               # membres : ajout, renommage, suppression
     page.locator('input[name="Tâche"]').fill('brouillon gardé')
-    page.get_by_role('button', name='👥 Membres').click()
+    page.locator('#dialog').get_by_role('button', name='👥 Membres').click()
     page.locator('#newperson').fill('Robin')
     page.get_by_role('button', name='Ajouter un membre').click()
     expect(page.locator('.people tr[data-name="Robin"]')).to_be_visible()
@@ -378,7 +378,6 @@ def google(browser, errors):
     shot(sam, 'lecture-seule')
 
     fake.sheets['autre'] = {'title': 'Budget', 'access': {'sam@exemple.test': 'writer'}, 'tabs': {'Tâches': [['Nom', 'Prix']]}}
-    sam.locator('#settings').click()
     sam.get_by_role('button', name='Changer de tableau').click()
     sam.evaluate("window.__pick = 'autre'")
     sam.locator('#pick').click()
@@ -394,7 +393,6 @@ def partage(browser, errors):
     alex.locator('#signin').click()
     alex.locator('#create').click()
     opened(alex)
-    alex.locator('#settings').click()
     alex.get_by_role('button', name='👥 Membres').click()
     fake.share_denied = True                                   # Google refuse : rien n'est ajouté
     alex.locator('#newperson').fill('Marie')
@@ -469,7 +467,11 @@ def offline(browser, errors):
 
     fake.down = True                                                     # sans réseau, « qui je suis » ne perd rien
     page.locator('#settings').click()
-    page.get_by_role('button', name='Changer qui je suis').click()
+    page.get_by_role('button', name='Changer mon nom affiché').click()
+    page.get_by_label('Nom affiché').fill('Alexandre')
+    page.get_by_role('button', name='Enregistrer').click()
+    expect(page.locator('#dialog .error')).to_contain_text('Pas de réseau')
+    page.get_by_role('button', name='Choisir un autre membre').click()
     expect(page.locator('#toast')).to_contain_text('Pas de réseau')
     page.reload()
     expect(page.locator('[data-section="mine"] .card', has_text='écrite sans réseau')).to_be_visible()
@@ -477,7 +479,6 @@ def offline(browser, errors):
     fake.down, fake.denied = False, True                                # Google retire l'accès avant l'heure prévue
     page.reload()
     expect(page.locator('#signin')).to_have_text('Reconnecter')
-    page.locator('#settings').click()
     page.get_by_role('button', name='Changer de tableau').click()
     expect(page.locator('#signin')).to_have_text('Reconnecter')          # aussi sur la liste des tableaux
     fake.denied = False
@@ -742,6 +743,7 @@ def appli_android(browser, errors):
     expect(page.locator('#dialog')).to_be_hidden()               # le téléphone sonne : pas d'offre d'agenda
     page.locator('#settings').click()
     expect(page.locator('#agenda')).to_have_count(0)
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
     page.get_by_role('button', name='Changer de tableau').click()
     page.locator('#pick').click()                                # liste des feuilles, sans le sélecteur web
     page.locator('#dialog button', has_text='ConsiderTaskDone').click()
@@ -821,11 +823,16 @@ def english(browser, errors):
     only_english(page, 'search')
     page.locator('[data-tab="home"]').click()
 
-    page.locator('#settings').click()
-    only_english(page, 'settings')
-    page.locator('#dialog').get_by_role('button', name='👥 Members').click()
+    page.get_by_role('button', name='👥 Members').click()
     only_english(page, 'members')
     page.get_by_role('button', name='Finished').click()
+    page.get_by_role('button', name='Help', exact=True).click()
+    for n in range(1, 7):
+        expect(page.locator('#guide[open]').get_by_label(f'Step {n} of 6')).to_be_visible()
+        only_english(page, f'guide {n}')
+        page.locator('#guide').get_by_role('button', name='Got it' if n == 6 else 'Next').click()
+    page.locator('#settings').click()
+    only_english(page, 'settings')
     page.locator('#language').select_option('fr')              # le choix survit au rechargement
     expect(card(page, 'overdue', 'bibliothèque')).to_be_visible()
     page.reload()
@@ -839,6 +846,11 @@ def english(browser, errors):
     only_english(page, 'boards')
     page.locator('#create').click()
     opened(page)
+    only_english(page, 'google home')
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Change my display name').click()
+    only_english(page, 'display name')
+    page.locator('#dialog').get_by_role('button', name='Close').click()
     page.locator('#add').click()
     page.locator('input[name="Tâche"]').fill('Call the garage')
     page.get_by_role('button', name='Add', exact=True).click()
@@ -1135,37 +1147,80 @@ def bulle(page, sujet):
     guide.get_by_role('button', name='Compris').click()
     expect(page.locator('#guide[open]')).to_have_count(0)
 
+def etape(page, n, titre):
+    guide = page.locator('#guide[open]')
+    expect(guide.get_by_label(f'Étape {n} sur 6')).to_be_visible()
+    expect(guide.locator('h2')).to_have_text(titre)
+    expect(guide.locator('.scene')).to_be_visible()
+    return guide
+
+ETAPES = ['Ajouter une tâche', 'Glisser tes tâches', 'Tâches sans personne', 'Retrouver tes tâches', 'Partager avec les tiens', 'Être averti à l\'heure']
+ANIMATIONS = "document.querySelector('#guide .scene').getAnimations({subtree: true}).length"
+
+def visite(page, nom):
+    """Les six étapes, l'une après l'autre : animées, avec une photo de chacune."""
+    places = []
+    for n, titre in enumerate(ETAPES, 1):
+        guide = etape(page, n, titre)
+        assert page.evaluate(ANIMATIONS) > 0, f'{titre} : animé'
+        page.wait_for_timeout(1900)                             # la photo au milieu de la boucle
+        shot(page, f'{nom}-{n}')
+        places.append(round(guide.locator('.actions .primary').bounding_box()['y']))
+        if n < 6: guide.get_by_role('button', name='Suivant').click()
+    assert len(set(places)) == 1, f'« Suivant » ne bouge pas : {places}'
+
 def aide(browser, errors):
     page = new_page(browser, errors)
     page.route('https://accounts.google.com/gsi/client', lambda r: r.fulfill(content_type='text/javascript', body=GSI))
     page.goto(URL)                                             # rien d'imposé à la connexion
     expect(page.locator('#signin')).to_be_visible()
-    expect(page.locator('.tour')).to_have_count(0)
-    page.get_by_role('button', name='Aide', exact=True).click()   # l'aide se lit avant même de se connecter
-    expect(page.locator('dialog[open]')).to_contain_text('matin ou soir')
-    page.locator('dialog[open]').get_by_role('button', name='Fermer').click()
+    expect(page.locator('dialog[open]')).to_have_count(0)
+    page.get_by_role('button', name='Aide', exact=True).click()   # le guide se voit avant même de se connecter
+    etape(page, 1, ETAPES[0]).get_by_role('button', name='Passer').click()
+    expect(page.locator('#guide[open]')).to_have_count(0)
 
     page.goto(URL + '?demo')
-    bulle(page, 'gestes')
-    bulle(page, 'non assigné')                                 # chaque « ? » parle de sa fonction
+    expect(page.locator('.card').first).to_be_visible()
+    expect(page.locator('dialog[open]')).to_have_count(0)        # jamais ouvert tout seul
+    rond = page.get_by_role('button', name='Aide', exact=True)
+    box = rond.bounding_box()
+    assert box['width'] == box['height'] >= 44 and box['y'] + box['height'] < 300, f'rond, en haut de l\'accueil : {box}'
+    rond.click()
+    guide = etape(page, 1, ETAPES[0])
+    expect(guide.get_by_role('button', name='Précédent')).to_be_disabled()
+    visite(page, 'guide')
+    expect(guide.get_by_role('button', name='Passer')).to_be_hidden()
+    guide.get_by_role('button', name='Précédent').click()
+    etape(page, 5, ETAPES[4])
+    guide.get_by_role('button', name='Suivant').click()
+    guide.get_by_role('button', name='Compris').click()
+    expect(page.locator('#guide[open]')).to_have_count(0)
+    rond.click()                                                # repart du début ; Échap ferme
+    etape(page, 1, ETAPES[0])
+    page.keyboard.press('Escape')
+    expect(page.locator('#guide[open]')).to_have_count(0)
+
+    bulle(page, 'gestes')                                       # les petits « ? » restent
+    bulle(page, 'non assigné')
     page.locator('#add').click()
     page.locator('input[name="Tâche"]').fill('à moitié tapé')
     bulle(page, 'dictée')                                      # par-dessus le formulaire
     expect(page.locator('input[name="Tâche"]')).to_have_value('à moitié tapé')
     page.locator('#dialog').get_by_role('button', name='Fermer').click()
-    page.locator('#settings').click()
     page.get_by_role('button', name='👥 Membres').click()
     bulle(page, 'partage')
     page.locator('#people').get_by_role('button', name='Terminé').click()
-    page.locator('#dialog').evaluate('d => d.close()')
-    page.emulate_media(reduced_motion='reduce')                # sans animation, le texte dit tout
-    page.get_by_role('button', name='Comment ça marche : gestes').click()
-    expect(page.locator('#guide[open]')).to_contain_text('Glisse')
-    page.locator('#guide').get_by_role('button', name='Compris').click()
 
-    page.goto(URL + '?demo')
-    page.locator('#settings').click()
-    page.get_by_role('button', name='Aide', exact=True).click()
+    page.emulate_media(reduced_motion='reduce')                # sans animation, le texte dit tout
+    rond.click()
+    for n, titre in enumerate(ETAPES, 1):
+        guide = etape(page, n, titre)
+        assert page.evaluate(ANIMATIONS) == 0, f'{titre} : immobile'
+        expect(guide.locator('li').first).to_be_visible()
+        shot(page, f'guide-immobile-{n}')
+        if n < 6: guide.get_by_role('button', name='Suivant').click()
+    guide.get_by_role('button', name='Aide écrite et dépannage').click()   # l'aide complète reste à portée
+    expect(page.locator('#guide[open]')).to_have_count(0)
     for title in ['Premiers pas', 'Dictée', 'Partage', 'Dépannage']:
         expect(page.locator('dialog[open] summary', has_text=title)).to_be_visible()
     shot(page, 'aide')
@@ -1173,9 +1228,19 @@ def aide(browser, errors):
     expect(page.locator('dialog[open] a[href^="mailto:"]')).to_have_attribute('href', re.compile('^' + support))
     page.locator('dialog[open]').get_by_role('button', name='Fermer').click()
     page.locator('#settings').click()
+    expect(page.locator('#dialog').get_by_role('button', name='Aide', exact=True)).to_have_count(0)
     report = page.locator('dialog[open]').get_by_role('link', name='Signaler un problème')
     expect(report).to_have_attribute('href', re.compile('^' + support + r'\?subject='))
-    print('OK  aide : bulles « ? » animées, aide complète, rien d\'imposé à la connexion')
+
+    appli = visitor(browser, errors, FakeGoogle())              # dans l'appli Android, c'est le téléphone qui sonne
+    appli.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    appli.add_init_script(ANDROID)
+    appli.reload()
+    appli.get_by_role('button', name='Aide', exact=True).click()
+    for n in range(5):
+        appli.locator('#guide').get_by_role('button', name='Suivant').click()
+    expect(etape(appli, 6, ETAPES[5])).not_to_contain_text('Agenda')
+    print('OK  aide : guide d\'ensemble animé et passable, bulles « ? », aide écrite, rien d\'imposé à la connexion')
 
 def grand_ecran(browser, errors):
     page = new_page(browser, errors)
@@ -1198,6 +1263,114 @@ def grand_ecran(browser, errors):
     assert len(set(cards)) >= 3, f'liste en plusieurs colonnes : {cards}'
     shot(page, 'pc-toutes')
     print('OK  grand écran : colonnes sur PC, une seule sur téléphone')
+
+def accueil(browser, errors):
+    page = new_page(browser, errors)
+    page.goto(URL + '?demo')
+    membres = page.get_by_role('button', name='👥 Membres')
+    expect(membres).to_be_visible()
+    assert membres.bounding_box()['y'] < 300, 'en haut de l\'accueil'
+    expect(page.get_by_role('button', name='Changer de tableau')).to_have_count(0)   # un seul tableau en démo
+    shot(page, 'accueil-demo')
+    membres.click()
+    expect(page.locator('#people .people')).to_be_visible()
+    page.locator('#people').get_by_role('button', name='Terminé').click()
+    page.locator('[data-tab="all"]').click()
+    expect(membres).to_have_count(0)                             # l'accueil seulement
+
+    fake = FakeGoogle()
+    for dark in (False, True):
+        page = visitor(browser, errors, fake)
+        if dark: page.emulate_media(color_scheme='dark')
+        theme = 'sombre' if dark else 'clair'
+        page.locator('#signin').click()
+        if dark:
+            page.evaluate("window.__pick = 'feuille1'")
+            page.locator('#pick').click()
+        else:
+            page.locator('#create').click()
+        opened(page)
+        if not dark: add_dated(page, 'appeler le garage', '10:00', 'T-001', rappel='Non')
+        page.wait_for_timeout(4500)                              # le message « Ajoutée » s'efface
+        shot(page, f'accueil-{theme}')
+        page.locator('#settings').click()
+        reglages = page.locator('#dialog')
+        for parti in ['👥 Membres', 'Aide', 'Changer de tableau', 'Changer qui je suis']:
+            expect(reglages.get_by_role('button', name=parti, exact=True)).to_have_count(0)
+        expect(reglages.locator('a[href*="docs.google.com"]')).to_have_count(0)
+        expect(reglages).not_to_contain_text('feuille Google')
+        page.wait_for_timeout(500)
+        shot(page, f'reglages-{theme}')
+        reglages.get_by_role('button', name='Changer mon nom affiché').click()
+        page.wait_for_timeout(500)
+        shot(page, f'nom-{theme}')
+        reglages.get_by_role('button', name='Fermer').click()
+        page.get_by_role('button', name='Aide', exact=True).click()
+        page.wait_for_timeout(1900)
+        shot(page, f'guide-{theme}')
+        page.keyboard.press('Escape')
+
+    page.get_by_role('button', name='Changer de tableau').click()
+    expect(page.locator('h1')).to_have_text('Choisir un tableau')
+    page.get_by_role('button', name='ConsiderTaskDone').click()
+    opened(page)
+
+    # Changer mon nom affiché : un vrai renommage, les tâches suivent.
+    tabs = fake.sheets['feuille1']['tabs']
+    people = lambda: next(r for r in tabs['Schéma'] if r[:2] == ['Tâches', 'Assigné à'])[5]
+    def ouvrir():
+        page.locator('#settings').click()
+        page.locator('#dialog').get_by_role('button', name='Changer mon nom affiché').click()
+    page.get_by_role('button', name='👥 Membres').click()
+    page.locator('#newperson').fill('Robin')
+    page.get_by_role('button', name='Ajouter un membre').click()
+    expect(page.locator('.people tr[data-name="Robin"]')).to_be_visible()
+    page.locator('#people').get_by_role('button', name='Terminé').click()
+    ouvrir()
+    nom = page.get_by_label('Nom affiché')
+    expect(nom).to_have_value('Alex')
+    nom.fill('robin')
+    page.get_by_role('button', name='Enregistrer').click()
+    expect(page.locator('#dialog .error')).to_contain_text('déjà')
+    nom.fill('Alexandre')
+    row = next(r for r in tabs['Schéma'] if r[:2] == ['Tâches', 'Assigné à'])
+    row[5] = 'Non assigné, Zoé, Alex, Robin'                   # entre-temps, la liste a changé ailleurs
+    page.get_by_role('button', name='Enregistrer').click()
+    expect(page.locator('#toast')).to_contain_text('« Alexandre »')
+    expect(page.locator('#dialog')).to_be_hidden()
+    assert people() == 'Non assigné, Zoé, Alexandre, Robin', people()
+    assert tabs['Tâches'][1][3] == 'Alexandre', tabs['Tâches'][1]
+    expect(page.locator('[data-section="mine"] .card', has_text='garage')).to_have_count(1)
+    page.reload()
+    opened(page)
+    page.locator('#settings').click()
+    expect(page.locator('#dialog')).to_contain_text('tu es « Alexandre »')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+
+    # Choisir un autre membre : même si le prénom Google correspond à un membre, on le demande.
+    ouvrir()
+    page.get_by_role('button', name='Choisir un autre membre').click()
+    expect(page.locator('select[name="known"]')).to_have_value('Alexandre')
+    page.locator('select[name="known"]').select_option('Robin')
+    page.locator('#identity').click()
+    opened(page)
+    assert people() == 'Non assigné, Zoé, Alexandre, Robin', people()
+    expect(page.locator('[data-section="mine"] .card', has_text='garage')).to_have_count(0)
+    fake.user = ('alex@exemple.test', 'Robin')
+    ouvrir()
+    page.get_by_role('button', name='Choisir un autre membre').click()
+    page.locator('select[name="known"]').select_option('Alexandre')
+    page.locator('#identity').click()
+    opened(page)
+    expect(page.locator('[data-section="mine"] .card', has_text='garage')).to_have_count(1)
+
+    fake.sheets['feuille1']['access']['alex@exemple.test'] = 'reader'   # lecture seule : pas de renommage
+    page.reload()
+    expect(page.locator('.banner')).to_contain_text('Lecture seule')
+    ouvrir()
+    expect(page.get_by_label('Nom affiché')).to_have_count(0)
+    expect(page.get_by_role('button', name='Choisir un autre membre')).to_be_visible()
+    print('OK  accueil : membres, tableaux et aide à portée ; nom affiché renommé ou autre membre choisi')
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -1223,6 +1396,7 @@ with sync_playwright() as p:
     arriere_plan(browser, errors)
     aide(browser, errors)
     grand_ecran(browser, errors)
+    accueil(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.

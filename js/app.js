@@ -22,7 +22,7 @@ import { t, label, fieldName, getLang, locale } from './i18n.js';
 import { sheetLanguage } from './sheetlang.js';
 import { connected, sessionKeeper } from './session.js';
 import { helpPanel, reportLink } from './help.js';
-import { helpDot } from './guide.js';
+import { helpDot, openTour } from './guide.js';
 import { inviteFrom, inviteLink, shareSheet } from './invite.js';
 
 const demo = new URLSearchParams(location.search).has('demo');
@@ -404,6 +404,38 @@ function analyze(text) {
 
 const members = () => choices['Assigné à'].filter((n) => n !== UNASSIGNED);
 
+// Écrit un changement de membre dans la feuille et le reporte à l'écran. Rend les noms changés.
+async function saveMember(change) {
+  let names;
+  writes++;
+  revision++;
+  try {
+    names = await repo.saveMember(change);
+  } catch (error) {
+    throw new Error(friendly(error));
+  } finally {
+    writes--;
+  }
+  choices = { ...choices, 'Assigné à': [UNASSIGNED, ...names] };
+  const renamed = {};
+  if (change.from != null && change.to != null) {
+    // Le nom tel que la feuille l'a écrit ; pas sa position, la liste a pu changer ailleurs.
+    const to = change.to.trim().replace(/\s+/g, ' ');
+    renamed[change.from] = to;
+    for (const task of tasks) {
+      if (task['Assigné à'] === change.from) task['Assigné à'] = to;
+      task['Participants'] = task['Participants'].split(',').map((p) => renamed[p.trim()] ?? p.trim()).filter(Boolean).join(', ');
+    }
+    if (change.from === me) {
+      me = to;
+      if (!demo) store.set(userKey(`me.${board.id}`), me);
+    }
+  }
+  render();
+  mirror(); // un membre renommé ou supprimé change qui sonne
+  return renamed;
+}
+
 // Deuxième fenêtre, par-dessus le formulaire : rien de ce qui est tapé n'est perdu.
 function openMembers(form) {
   if (needsSignIn()) return;
@@ -421,34 +453,8 @@ function openMembers(form) {
     draw();
   }
   async function save(change) {
-    const before = members();
-    let names;
-    writes++;
-    revision++;
-    try {
-      names = await repo.saveMember(change);
-    } catch (error) {
-      throw new Error(friendly(error));
-    } finally {
-      writes--;
-    }
-    choices = { ...choices, 'Assigné à': [UNASSIGNED, ...names] };
-    const renamed = {};
-    if (change.from != null && change.to != null) {
-      const to = names[before.indexOf(change.from)];
-      renamed[change.from] = to;
-      for (const task of tasks) {
-        if (task['Assigné à'] === change.from) task['Assigné à'] = to;
-        task['Participants'] = task['Participants'].split(',').map((p) => renamed[p.trim()] ?? p.trim()).filter(Boolean).join(', ');
-      }
-      if (change.from === me) {
-        me = to;
-        if (!demo) store.set(userKey(`me.${board.id}`), me);
-      }
-    }
+    const renamed = await saveMember(change);
     draw();
-    render();
-    mirror(); // un membre renommé ou supprimé change qui sonne
     form?.setPeople(choices['Assigné à'], renamed);
   }
   draw();
@@ -534,9 +540,24 @@ function calendar() {
     h('button', { type: 'button', 'aria-label': t('Semaine suivante'), onclick: () => move(7) }, '›'));
 }
 
+// Ce qui sert souvent est sur l'accueil, pas dans les réglages.
+function homeBar() {
+  return h('div', { className: 'homebar' },
+    h('button', { type: 'button', className: 'ghost', onclick: () => openMembers() }, t('👥 Membres')),
+    !demo && h('button', { type: 'button', className: 'ghost', onclick: switchBoard }, h('span', { 'aria-hidden': 'true' }, '🗂️ '), t('Changer de tableau')),
+    helpButton());
+}
+
+function switchBoard() {
+  store.set(userKey('active'), null);
+  showBoards();
+  scrollTo(0, 0);
+}
+
 function renderHome() {
   const view = views.home(tasks, me);
   return [
+    homeBar(),
     calendar(),
     section('day', ui.day === formatDate(new Date()) ? t('Aujourd\'hui') : when(ui.day), views.onDay(tasks, ui.day), { empty: t('Rien de prévu.') }),
     section('overdue', t('En retard'), view.overdue, { late: true }),
@@ -619,8 +640,9 @@ async function busy(button, job) {
   button.disabled = false;
 }
 
-const openHelp = () => openDialog(helpPanel({ onClose: closeDialog }));
-const helpButton = () => h('button', { type: 'button', className: 'ghost', onclick: openHelp }, t('Aide'));
+const openWritten = () => openDialog(helpPanel({ onClose: closeDialog }));
+const openHelp = () => openTour({ inApp: inApp(), onWritten: openWritten });
+const helpButton = () => h('button', { type: 'button', className: 'help-round', 'aria-label': t('Aide'), title: t('Aide'), onclick: openHelp }, h('span', { 'aria-hidden': 'true' }, '?'));
 
 function showWelcome(message) {
   if (configured) google_.preload().catch((e) => toast(e.message));
@@ -636,7 +658,7 @@ function showWelcome(message) {
       }) }, t('Se connecter avec Google'))
       : h('p', { className: 'banner' }, t('La connexion Google n\'est pas encore configurée (voir le README, étapes 1 et 2).')),
     h('a', { href: '?demo', className: 'ghost button' }, t('Essayer la démo')),
-    h('button', { type: 'button', className: 'dot help-all', 'aria-label': t('Aide'), title: t('Aide'), onclick: openHelp }, h('span', { 'aria-hidden': 'true' }, '?')),
+    helpButton(),
     // Écrit dans l'autre langue : on doit pouvoir le lire même sans comprendre celle de l'écran.
     h('button', { type: 'button', className: 'link', id: 'lang', onclick: () => switchLanguage(getLang() === 'en' ? 'fr' : 'en') }, getLang() === 'en' ? 'Français' : 'English'));
 }
@@ -733,9 +755,9 @@ async function signOut() {
 
 const OTHER = '\u0000autre'; // ne peut pas être le nom d'un membre
 
-function askIdentity(names) {
+function askIdentity(names, current) {
   return new Promise((resolve) => {
-    const known = select('known', [...names, OTHER], names[0], {}, (name) => (name === OTHER ? t('Autre nom') : name));
+    const known = select('known', [...names, OTHER], names.includes(current) ? current : names[0], {}, (name) => (name === OTHER ? t('Autre nom') : name));
     const other = h('input', { name: 'other', value: session?.name ?? '', 'aria-label': t('Ton nom') });
     screen(
       h('h1', {}, t('Dans cette feuille, qui es-tu ?')),
@@ -792,7 +814,7 @@ async function revalidate() {
   }
 }
 
-async function openBoard(id) {
+async function openBoard(id, { ask = false } = {}) {
   const candidate = boardStore(id);
   const saved = demo ? DEMO_ME : store.get(userKey(`me.${id}`));
   const cached = await candidate.cached();
@@ -810,8 +832,9 @@ async function openBoard(id) {
   const names = data.choices['Assigné à'].filter((n) => n !== UNASSIGNED);
   // Un nom retiré de la liste ailleurs n'est pas rajouté en silence : on redemande.
   const known = saved && (!names.length || names.includes(saved) || !info.canEdit) ? saved : null;
-  me = known ?? matchName(session?.name, names);
-  if (!me) me = (await askIdentity(names)).replaceAll(',', ' ');
+  const current = me;
+  me = known ?? (ask ? null : matchName(session?.name, names));
+  if (!me) me = (await askIdentity(names, ask ? current : null)).replaceAll(',', ' ');
   if (!demo) {
     store.set(userKey(`me.${id}`), me);
     remember({ id, title: info.title });
@@ -830,17 +853,48 @@ function openSettings() {
     h('label', {}, h('span', {}, 'Langue / Language'),
       h('select', { id: 'language', onchange: (e) => switchLanguage(e.target.value) },
         option('fr', 'Français', getLang() === 'fr'), option('en', 'English', getLang() === 'en'))),
-    h('button', { type: 'button', className: 'ghost', onclick: () => openMembers() }, t('👥 Membres')),
-    helpButton(),
     reportLink(),
     !demo && h('div', { className: 'stack' },
       h('p', {}, t('{email} — tu es « {me} »', { email: session.email, me })),
       ...agendaButtons(),
-      h('a', { className: 'ghost button', href: `https://docs.google.com/spreadsheets/d/${board.id}/edit`, target: '_blank', rel: 'noopener noreferrer' }, t('Ouvrir la feuille Google (pour la partager)')),
-      h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); store.set(userKey('active'), null); showBoards(); } }, t('Changer de tableau')),
-      h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); changeIdentity(); } }, t('Changer qui je suis')),
+      h('button', { type: 'button', className: 'ghost', onclick: openName }, t('Changer mon nom affiché')),
       h('button', { type: 'button', className: 'ghost', onclick: signOut }, t('Se déconnecter'))),
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: closeDialog }, t('Fermer')))));
+}
+
+// Le nom affiché est celui de son membre : le changer le renomme, et ses tâches suivent.
+// S'être pris pour un autre membre se corrige à part.
+function openName() {
+  const input = h('input', { value: me, maxLength: 40, autocomplete: 'off' });
+  const error = h('p', { className: 'hint error', role: 'alert' });
+  const rename = async (e) => {
+    e.preventDefault();
+    const button = e.submitter;
+    if (input.value.trim() === me) return closeDialog();
+    if (!signedIn()) {
+      error.textContent = t('Reconnecte-toi à Google pour gérer les membres.');
+      return;
+    }
+    button.disabled = true;
+    error.textContent = '';
+    try {
+      await saveMember({ from: me, to: input.value });
+      closeDialog();
+      toast(t('Tu t\'appelles maintenant « {me} »', { me }));
+    } catch (failure) {
+      error.textContent = failure.message;
+      button.disabled = false;
+    }
+  };
+  openDialog(h('div', {},
+    h('h2', {}, t('Changer mon nom affiché')),
+    !readOnly && h('form', { noValidate: true, onsubmit: rename },
+      h('label', {}, t('Nom affiché'), input),
+      h('p', { className: 'hint' }, t('Tous ceux qui partagent la feuille voient ce nom. Tes tâches te suivent.')),
+      error,
+      h('button', { type: 'submit', className: 'primary' }, t('Enregistrer'))),
+    h('button', { type: 'button', className: 'link', onclick: () => { closeDialog(); changeIdentity(); } }, t('Ce n\'est pas toi ? Choisir un autre membre')),
+    h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, t('Fermer')))));
 }
 
 // Sans réseau, le nom d'avant est remis : le tableau doit rester lisible.
@@ -848,7 +902,7 @@ function changeIdentity() {
   const key = userKey(`me.${board.id}`);
   const before = store.get(key);
   store.set(key, null);
-  openBoard(board.id).catch((e) => { store.set(key, before); toast(friendly(e)); });
+  openBoard(board.id, { ask: true }).catch((e) => { store.set(key, before); toast(friendly(e)); });
 }
 
 // Tirer vers le bas pour actualiser.
