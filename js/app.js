@@ -62,7 +62,7 @@ const userKey = (name) => `${name}.${demo ? 'demo' : session.email}`;
 
 // Les anciennes versions gardaient une clé Gemini dans le navigateur : elle est effacée.
 try {
-  for (const name of Object.keys(localStorage)) if (name.startsWith('tp.key.')) localStorage.removeItem(name);
+  for (const name of Object.keys(localStorage)) if (/^tp(essai)?\.key\./.test(name)) localStorage.removeItem(name);
 } catch { /* stockage indisponible : rien n'y est gardé */ }
 
 // ---------- Thème ----------

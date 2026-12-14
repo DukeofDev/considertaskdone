@@ -307,6 +307,11 @@ def google(browser, errors):
     alex.reload()                                              # une clé d'avant est effacée au démarrage
     opened(alex)
     assert alex.evaluate("localStorage.getItem('tp.key.alex@exemple.test')") is None
+    alex.evaluate("localStorage.setItem('tpessai.key.alex@exemple.test', JSON.stringify('cle-de-l-essai'))")
+    alex.goto(URL + 'trial/')                                  # l'ancienne page d'essai renvoie à l'appli
+    alex.wait_for_url(URL)
+    opened(alex)
+    assert alex.evaluate("localStorage.getItem('tpessai.key.alex@exemple.test')") is None
     alex.locator('#settings').click()
     expect(alex.locator('#dialog')).to_contain_text('Réglages')
     expect(alex.locator('#key')).to_have_count(0)              # plus de clé à fournir
