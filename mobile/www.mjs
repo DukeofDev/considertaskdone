@@ -5,6 +5,6 @@ const from = new URL('../', import.meta.url);
 const to = new URL('www/', import.meta.url);
 rmSync(to, { recursive: true, force: true });
 mkdirSync(to);
-for (const name of ['index.html', 'manifest.webmanifest', 'icon.svg', 'css', 'js']) {
+for (const name of ['index.html', 'manifest.webmanifest', 'icons', 'css', 'js']) {
   cpSync(new URL(name, from), new URL(name, to), { recursive: true });
 }
