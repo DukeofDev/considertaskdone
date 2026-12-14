@@ -65,8 +65,6 @@ details > :not(summary) { margin-top: .6rem; }
 summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
 fieldset { border: 1px solid var(--line); border-radius: 10px; }
 .checks { display: flex; flex-wrap: wrap; gap: 0 1rem; }
-.tour { border: 1px solid var(--accent); border-radius: 16px; padding: .75rem 1rem; }
-.tour h2 { margin: .2rem 0; }
 .help li { margin: .4rem 0; }
 .help summary { display: list-item; font-weight: 700; padding: .5rem 0; cursor: pointer; }
 .ask:empty { display: none; }
@@ -134,6 +132,51 @@ dialog::backdrop { background: #0006; backdrop-filter: blur(3px); }
 .link.small { min-height: 36px; padding: 0 .3rem; font-size: .85rem; }
 .error { color: var(--danger); }
 .error:empty { display: none; }
+
+/* Petit « ? » : discret à l'œil, assez grand pour le doigt. */
+.dot { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: none; display: inline-grid; place-content: center; }
+.dot span { width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 2px solid var(--accent); color: var(--accent); display: grid; place-content: center; font: 700 .85rem/1 system-ui, sans-serif; }
+h2 .dot { align-self: center; margin: -.7rem 0 -.7rem -.4rem; }
+.help-all { align-self: center; }
+.withdot { display: flex; align-items: center; gap: .25rem; }
+.withdot > .stack { flex: 1; }
+
+/* Guides : une petite scène qui montre le geste, en boucle. Sans animation, elle reste lisible. */
+#guide { width: min(22rem, 94vw); }
+#guide ul { margin: 0; padding-left: 1.2rem; }
+#guide li { margin: .35rem 0; }
+.scene { position: relative; height: 9rem; border-radius: 20px; background: color-mix(in srgb, var(--accent) 10%, var(--card)); overflow: hidden; }
+.g-finger { position: absolute; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: color-mix(in srgb, var(--text) 30%, transparent); border: 2px solid var(--text); }
+.g-behind { position: absolute; inset: 3rem .8rem auto; height: 3rem; display: flex; justify-content: space-between; align-items: center; padding: 0 .7rem; border-radius: 16px; background: var(--line); font-weight: 700; font-size: .85rem; }
+.g-card { position: absolute; inset: 3rem .8rem auto; height: 3rem; display: flex; align-items: center; gap: .6rem; padding: 0 .8rem; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); white-space: nowrap; animation: g-swipe 5s ease-in-out infinite; }
+.g-check { width: 1.2rem; height: 1.2rem; border-radius: 50%; border: 2px solid var(--muted); flex: none; }
+.swipe .g-finger { left: calc(50% - 1rem); top: 5rem; animation: g-drag 5s ease-in-out infinite; }
+@keyframes g-swipe { 0%, 10%, 50%, 60%, 100% { transform: none; } 25%, 40% { transform: translateX(-45%); } 75%, 90% { transform: translateX(45%); } }
+@keyframes g-drag { 0%, 10% { transform: none; opacity: 1; } 25%, 40% { transform: translateX(-6rem); opacity: 1; } 45% { opacity: 0; } 50%, 60% { transform: none; opacity: 1; } 75%, 90% { transform: translateX(6rem); opacity: 1; } 95% { opacity: 0; } 100% { transform: none; opacity: 1; } }
+.g-mic { position: absolute; left: 1rem; top: 1rem; width: 3rem; height: 3rem; border-radius: 50%; background: var(--accent); display: grid; place-content: center; font-size: 1.4rem; animation: g-listen 5s infinite; }
+.g-bubble { position: absolute; left: 4.8rem; right: .8rem; top: 1.3rem; padding: .5rem .7rem; border-radius: 16px 16px 16px 4px; background: var(--card); box-shadow: var(--shadow); font-size: .85rem; animation: g-say 5s infinite; }
+.g-choices { position: absolute; left: 0; right: 0; bottom: 1.4rem; display: flex; justify-content: center; gap: 1rem; animation: g-ask 5s infinite; }
+.g-pill { min-width: 4.5rem; text-align: center; padding: .45rem .8rem; border-radius: 99px; border: 2px solid var(--accent); background: var(--card); font-weight: 700; }
+.g-pill.picked { animation: g-pick 5s infinite; }
+.voice .g-finger { left: calc(50% + 2rem); bottom: .4rem; opacity: 0; animation: g-tap 5s infinite; }
+@keyframes g-listen { 0%, 8%, 16%, 30%, 100% { box-shadow: 0 0 0 0 transparent; } 4%, 12% { box-shadow: 0 0 0 .7rem color-mix(in srgb, var(--accent) 30%, transparent); } }
+@keyframes g-say { 0%, 8% { opacity: 0; transform: translateY(.5rem); } 18%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes g-ask { 0%, 30% { opacity: 0; transform: translateY(.8rem); } 40%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes g-pick { 0%, 62% { background: var(--card); color: var(--text); transform: none; } 66% { transform: scale(.9); } 70%, 92% { background: var(--accent); color: var(--on-accent); transform: none; } }
+@keyframes g-tap { 0%, 45% { opacity: 0; transform: translate(2rem, 2rem); } 60% { opacity: 1; transform: none; } 66% { opacity: 1; transform: scale(.8); } 74%, 100% { opacity: 0; transform: none; } }
+.g-person { position: absolute; top: 1.4rem; left: 1.2rem; display: flex; flex-direction: column; align-items: center; gap: .2rem; }
+.g-person.other { left: auto; right: 1.2rem; }
+.g-face { width: 3.2rem; height: 3.2rem; border-radius: 50%; background: var(--card); box-shadow: var(--shadow); display: grid; place-content: center; font-size: 1.6rem; }
+.other .g-face { animation: g-get 4s infinite; }
+.g-mail { position: absolute; top: 2.2rem; left: calc(50% - .8rem); font-size: 1.6rem; animation: g-fly 4s ease-in-out infinite; }
+.g-list { position: absolute; left: 0; right: 0; bottom: .8rem; text-align: center; font-weight: 700; color: var(--accent); letter-spacing: .5rem; animation: g-both 4s infinite; }
+@keyframes g-fly { 0% { transform: translate(-5.5rem, 0) scale(.6); opacity: 0; } 15% { opacity: 1; } 35% { transform: translate(0, -1.4rem); } 55% { transform: translate(5.5rem, 0) scale(.9); opacity: 1; } 62%, 100% { transform: translate(5.5rem, 0) scale(.3); opacity: 0; } }
+@keyframes g-get { 0%, 55%, 75%, 100% { transform: none; } 64% { transform: scale(1.2); } }
+@keyframes g-both { 0%, 60% { opacity: 0; transform: translateY(.6rem); } 72%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.g-bell { position: absolute; left: 0; right: 0; top: .8rem; text-align: center; font-size: 2.6rem; transform-origin: 50% 10%; animation: g-ring 4s infinite; }
+.g-note { position: absolute; left: 1.5rem; right: 1.5rem; bottom: .9rem; display: flex; justify-content: space-between; align-items: center; padding: .6rem .8rem; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); font-size: .9rem; animation: g-drop 4s var(--spring) infinite; }
+@keyframes g-ring { 0%, 40%, 100% { transform: none; } 5%, 17%, 29% { transform: rotate(18deg); } 11%, 23%, 35% { transform: rotate(-18deg); } }
+@keyframes g-drop { 0%, 18% { opacity: 0; transform: translateY(1.5rem); } 32%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
 /* Grand écran (PC, tablette couchée) : la largeur sert à montrer plusieurs listes d'un coup. */
 @media (min-width: 900px) {

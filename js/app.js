@@ -20,7 +20,8 @@ import { celebrate, softly } from './effects.js';
 import { t, label, fieldName, getLang, locale } from './i18n.js';
 import { sheetLanguage } from './sheetlang.js';
 import { connected, sessionKeeper } from './session.js';
-import { helpPanel, tour, reportLink } from './help.js';
+import { helpPanel, reportLink } from './help.js';
+import { helpDot } from './guide.js';
 import { inviteFrom, inviteLink, shareSheet } from './invite.js';
 
 const demo = new URLSearchParams(location.search).has('demo');
@@ -220,10 +221,11 @@ async function stopAgenda() {
 function agendaButtons() {
   if (inApp()) return []; // le téléphone sonne lui-même
   const active = mirrorOn() && session.calendar;
-  return [
-    !active && h('button', { type: 'button', className: 'ghost', id: 'agenda', onclick: () => explainAgenda() }, mirrorOn() ? t('📅 Réactiver les rappels par l\'agenda') : t('📅 Rappels par l\'agenda')),
-    mirrorOn() && h('button', { type: 'button', className: 'ghost', id: 'agendaoff', onclick: stopAgenda }, t('Arrêter les rappels par l\'agenda')),
-  ];
+  return [h('div', { className: 'withdot' },
+    h('div', { className: 'stack' },
+      !active && h('button', { type: 'button', className: 'ghost', id: 'agenda', onclick: () => explainAgenda() }, mirrorOn() ? t('📅 Réactiver les rappels par l\'agenda') : t('📅 Rappels par l\'agenda')),
+      mirrorOn() && h('button', { type: 'button', className: 'ghost', id: 'agendaoff', onclick: stopAgenda }, t('Arrêter les rappels par l\'agenda'))),
+    helpDot('rappels'))];
 }
 
 // ---------- Données ----------
@@ -471,12 +473,12 @@ function openDetail(task) {
 }
 
 // ---------- Vues ----------
-function section(key, label, list, { late = false, empty = '' } = {}) {
+function section(key, label, list, { late = false, empty = '', guide = null } = {}) {
   if (!list.length && !empty) return null;
   const { items, page, pages } = views.paginate(list, ui.pages[key] ?? 1);
   const go = (p) => { ui.pages[key] = p; render(); };
   return h('section', { className: late ? 'late' : '', 'data-section': key },
-    h('h2', {}, label, h('small', {}, String(list.length))),
+    h('h2', {}, label, h('small', {}, String(list.length)), guide && !readOnly && helpDot(guide)),
     items.map((task) => card(task, { me, late, readOnly, onAction: act, onDetail: openDetail })),
     !list.length && h('p', { className: 'hint' }, empty),
     pages > 1 && h('nav', { className: 'pager' },
@@ -507,9 +509,9 @@ function renderHome() {
     calendar(),
     section('day', ui.day === formatDate(new Date()) ? t('Aujourd\'hui') : when(ui.day), views.onDay(tasks, ui.day), { empty: t('Rien de prévu.') }),
     section('overdue', t('En retard'), view.overdue, { late: true }),
-    section('mine', t('Mes tâches'), view.tasks, { empty: t('Rien pour toi. Profites-en.') }),
+    section('mine', t('Mes tâches'), view.tasks, { empty: t('Rien pour toi. Profites-en.'), guide: 'gestes' }),
     section('appointments', t('Rendez-vous'), view.appointments),
-    section('unassigned', t('Non assigné'), view.unassigned),
+    section('unassigned', t('Non assigné'), view.unassigned, { guide: 'libres' }),
     // Une tâche cochée reste à l'écran (sauf si le jour affiché la montre déjà).
     section('done', t('Faites aujourd\'hui'), view.done.filter((task) => !task['Échéance'].startsWith(ui.day))),
   ];
@@ -586,7 +588,8 @@ async function busy(button, job) {
   button.disabled = false;
 }
 
-const helpButton = () => h('button', { type: 'button', className: 'ghost', onclick: () => openDialog(helpPanel({ onClose: closeDialog })) }, t('Aide'));
+const openHelp = () => openDialog(helpPanel({ onClose: closeDialog }));
+const helpButton = () => h('button', { type: 'button', className: 'ghost', onclick: openHelp }, t('Aide'));
 
 function showWelcome(message) {
   if (configured) google_.preload().catch((e) => toast(e.message));
@@ -594,7 +597,6 @@ function showWelcome(message) {
     h('h1', {}, 'ConsiderTaskDone'),
     h('p', {}, t('Tes tâches dans ta propre feuille Google. Partage la feuille pour la partager avec d\'autres.')),
     message && h('p', { className: 'banner' }, message),
-    !message && !store.get('toured') && tour(), // première visite seulement
     configured
       ? h('button', { type: 'button', className: 'primary', id: 'signin', onclick: (e) => busy(e.currentTarget, async () => {
         session = await google_.signIn(config.clientId);
@@ -603,7 +605,7 @@ function showWelcome(message) {
       }) }, t('Se connecter avec Google'))
       : h('p', { className: 'banner' }, t('La connexion Google n\'est pas encore configurée (voir le README, étapes 1 et 2).')),
     h('a', { href: '?demo', className: 'ghost button' }, t('Essayer la démo')),
-    helpButton(),
+    h('button', { type: 'button', className: 'dot help-all', 'aria-label': t('Aide'), title: t('Aide'), onclick: openHelp }, h('span', { 'aria-hidden': 'true' }, '?')),
     // Écrit dans l'autre langue : on doit pouvoir le lire même sans comprendre celle de l'écran.
     h('button', { type: 'button', className: 'link', id: 'lang', onclick: () => switchLanguage(getLang() === 'en' ? 'fr' : 'en') }, getLang() === 'en' ? 'Français' : 'English'));
 }
@@ -712,7 +714,6 @@ function askIdentity(names) {
 }
 
 function showBoard(id, candidate, { title, canEdit }, data) {
-  if (!demo) store.set('toured', true);
   board = { id, title };
   repo = candidate;
   readOnly = !canEdit;

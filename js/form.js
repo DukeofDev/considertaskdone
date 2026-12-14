@@ -1,5 +1,6 @@
 // Ajout et modification. La dictée ne crée jamais rien : la personne confirme.
 import { h, select, option } from './dom.js';
+import { helpDot } from './guide.js';
 import { UNASSIGNED } from './schema.js';
 import { t, label, fromLabel, fieldName, locale } from './i18n.js';
 import { formatDate, hasPassed, orderHours, spokenTime } from './dates.js';
@@ -206,7 +207,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
 
   const form = h('form', { onsubmit: submit },
     h('h2', {}, editing ? t('Modifier {id}', { id: task['ID'] }) : t('Nouvelle tâche')),
-    h('div', { className: 'titlerow' }, field(fieldName('Tâche'), title), mic),
+    h('div', { className: 'titlerow' }, field(fieldName('Tâche'), title), mic, helpDot('dictee')),
     !editing && h('button', { type: 'button', className: 'ghost analyze', onclick: () => run() }, t('Analyser le message')),
     understood, status, asked,
     h('div', { className: 'grid' },

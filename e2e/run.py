@@ -557,6 +557,7 @@ def agenda(browser, errors):
     add_dated(page, 'appeler le garage', '10:00', 'T-001', rappel='Non')
     assert fake.calendars == []                                  # rien sans activation
     page.locator('#settings').click()
+    bulle(page, 'rappels')
     page.locator('#agenda').click()
     assert 'calendar' not in page.evaluate('window.__scope')     # l'explication vient avant Google
     shot(page, 'agenda')
@@ -914,24 +915,47 @@ def confirmation(browser, errors):
     expect(ask).to_be_empty()
     print('OK  confirmation : matin ou soir, catégorie à deux sens, saisie à la main')
 
+def bulle(page, sujet):
+    """Le petit « ? » ouvre un guide animé ; « Compris » le ferme sans rien perdre."""
+    page.get_by_role('button', name=f'Comment ça marche : {sujet}').click()
+    guide = page.locator('#guide[open]')
+    expect(guide.locator('.scene')).to_be_visible()
+    assert page.evaluate("document.querySelector('#guide .scene').getAnimations({subtree: true}).length") > 0, f'{sujet} : animé'
+    shot(page, f'guide-{sujet}')
+    guide.get_by_role('button', name='Compris').click()
+    expect(page.locator('#guide[open]')).to_have_count(0)
+
 def aide(browser, errors):
     page = new_page(browser, errors)
     page.route('https://accounts.google.com/gsi/client', lambda r: r.fulfill(content_type='text/javascript', body=GSI))
-    page.goto(URL)                                             # première visite : présentation en 3 écrans
-    tour = page.locator('.tour')
-    expect(tour).to_contain_text('1 / 3')
-    tour.get_by_role('button', name='Suivant').click()
-    expect(tour).to_contain_text('2 / 3')
-    tour.get_by_role('button', name='Suivant').click()
-    expect(tour).to_contain_text('3 / 3')
-    shot(page, 'presentation')
-    page.get_by_role('button', name='Aide').click()            # l'aide se lit avant même de se connecter
+    page.goto(URL)                                             # rien d'imposé à la connexion
+    expect(page.locator('#signin')).to_be_visible()
+    expect(page.locator('.tour')).to_have_count(0)
+    page.get_by_role('button', name='Aide', exact=True).click()   # l'aide se lit avant même de se connecter
     expect(page.locator('dialog[open]')).to_contain_text('matin ou soir')
     page.locator('dialog[open]').get_by_role('button', name='Fermer').click()
 
     page.goto(URL + '?demo')
+    bulle(page, 'gestes')
+    bulle(page, 'non assigné')                                 # chaque « ? » parle de sa fonction
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill('à moitié tapé')
+    bulle(page, 'dictée')                                      # par-dessus le formulaire
+    expect(page.locator('input[name="Tâche"]')).to_have_value('à moitié tapé')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
     page.locator('#settings').click()
-    page.get_by_role('button', name='Aide').click()
+    page.get_by_role('button', name='👥 Membres').click()
+    bulle(page, 'partage')
+    page.locator('#people').get_by_role('button', name='Terminé').click()
+    page.locator('#dialog').evaluate('d => d.close()')
+    page.emulate_media(reduced_motion='reduce')                # sans animation, le texte dit tout
+    page.get_by_role('button', name='Comment ça marche : gestes').click()
+    expect(page.locator('#guide[open]')).to_contain_text('Glisse')
+    page.locator('#guide').get_by_role('button', name='Compris').click()
+
+    page.goto(URL + '?demo')
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Aide', exact=True).click()
     for title in ['Premiers pas', 'Dictée', 'Partage', 'Dépannage']:
         expect(page.locator('dialog[open] summary', has_text=title)).to_be_visible()
     shot(page, 'aide')
@@ -941,7 +965,7 @@ def aide(browser, errors):
     page.locator('#settings').click()
     report = page.locator('dialog[open]').get_by_role('link', name='Signaler un problème')
     expect(report).to_have_attribute('href', re.compile('^' + support + r'\?subject='))
-    print('OK  aide intégrée et présentation en 3 écrans')
+    print('OK  aide : bulles « ? » animées, aide complète, rien d\'imposé à la connexion')
 
 def grand_ecran(browser, errors):
     page = new_page(browser, errors)

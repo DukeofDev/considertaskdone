@@ -1,6 +1,7 @@
 // Fenêtre « Membres » : tableau des personnes à qui assigner des tâches (ajouter, renommer, supprimer).
 import { h } from './dom.js';
 import { t } from './i18n.js';
+import { helpDot } from './guide.js';
 import { changeMembers } from './members.js';
 import { validEmail } from './invite.js';
 
@@ -59,7 +60,7 @@ export function peoplePanel({ names, me, readOnly, save, share, notice, onClose 
     await save({ to: input.value });
   };
   return h('div', { className: 'stack' },
-    h('h2', {}, t('Membres')),
+    h('h2', {}, t('Membres'), helpDot('partage')),
     h('p', { className: 'hint' }, t('Gardés dans la feuille : tous ceux qui la partagent voient la même liste.')),
     names.length ? h('table', { className: 'people' }, h('tbody', {}, names.map(row))) : h('p', { className: 'hint' }, t('Personne pour le moment.')),
     notice && h('p', { className: 'banner', role: 'status' }, notice),

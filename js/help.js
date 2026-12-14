@@ -1,4 +1,4 @@
-// Aide intégrée et présentation en 3 écrans.
+// Aide intégrée complète ; les guides par fonction sont dans guide.js.
 import { h } from './dom.js';
 import { t } from './i18n.js';
 
@@ -30,20 +30,4 @@ export function helpPanel({ onClose }) {
       t('Rappels : ⚙️ puis 📅 Rappels par l\'agenda (sur le site web).')),
     h('p', { className: 'hint' }, t('Support au meilleur effort par courriel, sans délai garanti.'), ' ', h('a', { href: `mailto:${SUPPORT}` }, SUPPORT)),
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: onClose }, t('Fermer'))));
-}
-
-export function tour() {
-  const steps = [
-    [t('Ajoute en parlant'), t('Dis la tâche et le moment. Si c\'est flou, l\'appli demande au lieu de deviner.')],
-    [t('Partage avec les tiens'), t('Ajoute une personne avec son courriel : vous voyez la même liste.')],
-    [t('Tes données restent à toi'), t('Tout est dans ta propre feuille Google.')],
-  ];
-  const box = h('section', { className: 'tour', 'aria-live': 'polite' });
-  const show = (i) => box.replaceChildren(
-    h('small', { className: 'hint' }, `${i + 1} / ${steps.length}`),
-    h('h2', {}, steps[i][0]),
-    h('p', {}, steps[i][1]),
-    h('button', { type: 'button', className: 'ghost', onclick: () => show((i + 1) % steps.length) }, i < steps.length - 1 ? t('Suivant') : t('Revoir')));
-  show(0);
-  return box;
 }
