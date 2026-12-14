@@ -81,6 +81,7 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
 
     if (mine.length) await reload(); // juger sur ce que les autres ont fait depuis
     for (const action of mine) {
+      if (action.name === 'done') store.set(`ticked.${id}`, [...store.get(`ticked.${id}`, []), action.id].slice(-20));
       const task = view.tasks.find((x) => x['ID'] === action.id);
       at = new Date(action.at);
       const changes = task && view.canEdit && STILL_WANTED[action.name] && changesFor(action.name, task, me, at);
@@ -99,14 +100,15 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
 
     const fresh = await reload();
     if (view.canEdit) {
-      try { await repo.catchUp(); } catch (error) { notices.push(error.message); }
+      // Passage périodique sans geste : pas de message qui reviendrait toutes les 15 minutes.
+      try { await repo.catchUp(); } catch (error) { if (mine.length) notices.push(error.message); }
       view = await repo.cached();
     }
     const after = new Set(alarms());
     out.cancelAlarms.push(...before.filter((n) => !after.has(n)));
     out.pending += view.pending;
     if (id !== current) continue;
-    const state = widgetState(view.tasks, { me, now: new Date(), board: id, readOnly: !view.canEdit });
+    const state = widgetState(view.tasks, { me, now: new Date(), board: id, readOnly: !view.canEdit, ticked: store.get(`ticked.${id}`, []) });
     // La feuille n'a pas répondu : le widget garde l'heure de sa dernière vraie mise à jour.
     out.state = JSON.stringify(fresh ? state : { ...state, updated, day });
   }

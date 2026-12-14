@@ -5,7 +5,7 @@ import { involves } from './views.js';
 import { formatDate, formatDateTime, addDays } from './dates.js';
 import { t } from './i18n.js';
 
-export function widgetState(tasks, { me, now = new Date(), board = '', readOnly = false }) {
+export function widgetState(tasks, { me, now = new Date(), board = '', readOnly = false, ticked = [] }) {
   const today = formatDate(now), last = addDays(today, 30);
   const all = tasks
     .map((task) => {
@@ -18,8 +18,9 @@ export function widgetState(tasks, { me, now = new Date(), board = '', readOnly 
     who: [me, '', UNASSIGNED].includes(task['Assigné à']) ? '' : task['Assigné à'], mine, act,
   });
   // Cochées aujourd'hui : gardées sous les autres, un deuxième toucher les remet à faire.
+  // `ticked` : cochées depuis ce widget, gardées même si elles sont à quelqu'un d'autre.
   const done = all
-    .filter(({ task, date, mine }) => mine && date && task['Statut'] === 'Fait' && task['Terminé le'].startsWith(today))
+    .filter(({ task, date, mine }) => (mine || ticked.includes(task['ID'])) && date && task['Statut'] === 'Fait' && task['Terminé le'].startsWith(today))
     .slice(0, 20)
     .map((entry) => ({ ...item(entry, ''), done: today }));
   const open = all

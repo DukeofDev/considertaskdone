@@ -62,6 +62,12 @@ test('cochées aujourd\'hui : en bas, pour pouvoir annuler', () => {
   assert.deepEqual([state.items[1].done, state.items[1].act], ['2026-12-13', '']);
 });
 
+test('la tâche d\'un autre cochée depuis ce widget reste en bas, sinon pas moyen d\'annuler', () => {
+  const sams = task({ 'Échéance': '2026-12-13 08:00', 'Statut': 'Fait', 'Terminé le': '2026-12-13 09:30', 'Assigné à': 'Sam' });
+  const [only] = widgetState([sams], { me: 'Alex', now: NOW, ticked: [sams.ID] }).items;
+  assert.deepEqual([only.id, only.done, only.who], [sams.ID, '2026-12-13', 'Sam']);
+});
+
 test('tableau affiché et droit d\'écriture, pour agir sans ouvrir l\'appli', () => {
   const state = widgetState([], { me: 'Alex', now: NOW, board: 'feuille1', readOnly: true });
   assert.deepEqual([state.board, state.readOnly], ['feuille1', true]);

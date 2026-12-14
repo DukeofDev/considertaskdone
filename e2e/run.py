@@ -1042,6 +1042,14 @@ def arriere_plan(browser, errors):
     run(('T-005', 'claim'))                                    # le widget retardait : Sam la garde
     assert row('T-005')[3] == 'Sam', row('T-005')
 
+    rows.append(['T-007', 'celle de Sam', '', 'Sam', f'{today} 23:00', 'À faire'])
+    _, items = run(('T-007', 'done'))                          # cochée pour un autre : reste là, annulable
+    assert row('T-007')[5] == 'Fait' and items['T-007']['done'] == today, items
+    _, items = run()
+    assert 'T-007' in items, items
+    _, items = run(('T-007', 'reopen'))
+    assert row('T-007')[5] == 'À faire' and 'done' not in items['T-007'], items
+
     mine = row('T-003')                                        # retouchée après le toucher : la plus récente gagne
     mine.extend([''] * (23 - len(mine)))
     mine[22] = f"sam@exemple.test · {datetime.now().strftime('%Y-%m-%d %H:%M')}"
