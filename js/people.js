@@ -5,8 +5,22 @@ import { helpDot } from './guide.js';
 import { changeMembers } from './members.js';
 import { validEmail } from './invite.js';
 
-// `share(courriel)` partage la feuille ; absent dans la démo.
-export function peoplePanel({ names, me, readOnly, save, share, notice, onClose }) {
+// Après le partage, il reste à envoyer le lien : c'est lui qui ouvre l'appli au bon endroit.
+function invitationCard({ email }, { send, copy }) {
+  const status = h('p', { className: 'hint', role: 'status' });
+  const button = (className, text, job) => h('button', { type: 'button', className, onclick: async () => { status.textContent = await job(email); } }, text);
+  return h('section', { className: 'invitation' },
+    h('h3', {}, email ? t('✓ {email} a maintenant accès', { email }) : t('Lien d\'invitation')),
+    h('p', {}, email ? t('Dernière étape : envoie-lui l\'invitation.') : t('Pour une personne qui a déjà accès. Sinon, ajoute d\'abord son courriel.')),
+    button('primary big', t('📨 Envoyer l\'invitation'), send),
+    button('ghost', t('Copier le lien'), copy),
+    status,
+    email && h('p', { className: 'hint' }, t('Google lui envoie aussi un courriel, au cas où. Qu\'elle touche notre lien dans le message, pas le bouton « Ouvrir » de Google.')));
+}
+
+// `sharing` (absent dans la démo) : share(courriel), send(courriel), copy(), resend() et l'`invitation` en cours.
+export function peoplePanel({ names, me, readOnly, save, sharing, redraw, onClose }) {
+  const share = sharing?.share;
   const error = h('p', { className: 'hint error', role: 'alert' });
   const attempt = async (button, job) => {
     button.disabled = true;
@@ -39,7 +53,7 @@ export function peoplePanel({ names, me, readOnly, save, share, notice, onClose 
       const input = h('input', { type: 'email', 'aria-label': t('Courriel de {name}', { name }), placeholder: t('Courriel Google (Gmail)') });
       tr.replaceChildren(h('td', { colSpan: 2 }, h('form', { className: 'inlineform', noValidate: true, onsubmit: (e) => {
         e.preventDefault();
-        attempt(e.submitter, async () => share(address(input.value)));
+        attempt(e.submitter, async () => { await share(address(input.value)); redraw(); });
       } }, input, h('button', { type: 'submit', className: 'primary' }, t('Partager')), h('button', { type: 'button', className: 'ghost', onclick: show }, t('Annuler')))));
       input.focus();
     };
@@ -61,12 +75,13 @@ export function peoplePanel({ names, me, readOnly, save, share, notice, onClose 
   };
   return h('div', { className: 'stack' },
     h('h2', {}, t('Membres'), helpDot('partage')),
+    sharing?.invitation && invitationCard(sharing.invitation, sharing),
     h('p', { className: 'hint' }, t('Gardés dans la feuille : tous ceux qui la partagent voient la même liste.')),
     names.length ? h('table', { className: 'people' }, h('tbody', {}, names.map(row))) : h('p', { className: 'hint' }, t('Personne pour le moment.')),
-    notice && h('p', { className: 'banner', role: 'status' }, notice),
     !readOnly && h('form', { className: 'inlineform', noValidate: true, onsubmit: (e) => { e.preventDefault(); attempt(e.submitter, add); } },
       input, email, h('button', { type: 'submit', className: 'primary' }, t('Ajouter un membre'))),
-    !readOnly && share && h('p', { className: 'hint' }, t('Avec un courriel, la feuille est partagée tout de suite et Google envoie l\'invitation.')),
+    !readOnly && share && h('p', { className: 'hint' }, t('Avec un courriel, la feuille est partagée tout de suite ; il reste à envoyer le lien.')),
+    !readOnly && share && !sharing.invitation && h('button', { type: 'button', className: 'ghost', onclick: sharing.resend }, t('📨 Renvoyer le lien d\'invitation')),
     error,
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: onClose }, t('Terminé'))));
 }

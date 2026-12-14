@@ -1,6 +1,7 @@
 // Petits guides animés, un par fonction, ouverts par le « ? » posé à côté.
 import { h } from './dom.js';
 import { t } from './i18n.js';
+import { SUPPORT } from './help.js';
 
 const el = (cls, ...children) => h('div', { className: cls }, ...children);
 
@@ -8,6 +9,14 @@ const el = (cls, ...children) => h('div', { className: cls }, ...children);
 const swipe = (name, left, right) => el('scene swipe',
   el('g-behind', h('span', {}, right), h('span', {}, left)),
   el('g-card', el('g-check'), h('span', {}, name)),
+  el('g-finger'));
+
+// La fenêtre de Google : on touche le tableau, puis « Sélectionner ».
+export const pickerScene = (board) => el('scene picker',
+  el('g-window',
+    el('g-bar', 'Google'),
+    el('g-row', h('span', {}, '📋'), h('span', { className: 'g-name' }, board || t('Tableau partagé')), h('b', {}, '✓')),
+    el('g-select', t('Sélectionner'))),
   el('g-finger'));
 
 const GUIDES = {
@@ -37,7 +46,16 @@ const GUIDES = {
       el('g-mail', '✉️'),
       el('g-person other', el('g-face', '😀'), h('small', {}, t('Ton monde'))),
       el('g-list', '✓ ✓ ✓')),
-    lines: [t('Ajoute la personne avec son courriel Google.'), t('Elle ouvre le lien reçu et se connecte avec ce courriel.'), t('Vous voyez la même liste.')],
+    lines: [t('Ajoute la personne avec son courriel Google : elle a alors accès.'), t('Envoie-lui l\'invitation, par texto ou Messenger.'), t('Elle touche le lien, se connecte et confirme le tableau une seule fois.')],
+  }),
+  rejoindre: () => ({
+    subject: t('invitation'), title: t('Rejoindre le tableau'),
+    scene: pickerScene(),
+    lines: [t('Connecte-toi avec le compte Google (Gmail) qui a reçu l\'invitation. Si Google montre une case à cocher, coche-la.'),
+      t('Dans la fenêtre de Google : touche le tableau, puis « Sélectionner ».'),
+      t('Fenêtre vide ? C\'est un autre compte : touche « Changer de compte Google ».'),
+      t('Lien ouvert dans Messenger ? Ouvre-le dans Chrome ou Safari.'),
+      t('Toujours bloqué ? Écris à {courriel}.', { courriel: SUPPORT })],
   }),
   rappels: () => ({
     subject: t('rappels'), title: t('Être averti à l\'heure'),
@@ -65,7 +83,10 @@ function openGuide(topic) {
   box.showModal();
 }
 
-export function helpDot(topic) {
+// `label` : bouton d'aide écrit en toutes lettres, avec le même « ? » rond.
+export function helpDot(topic, label) {
+  const mark = h('span', { 'aria-hidden': 'true' }, '?');
+  if (label) return h('button', { type: 'button', className: 'needhelp', onclick: () => openGuide(topic) }, mark, label);
   const name = t('Comment ça marche : {sujet}', { sujet: GUIDES[topic]().subject });
-  return h('button', { type: 'button', className: 'dot', 'aria-label': name, title: name, onclick: () => openGuide(topic) }, h('span', { 'aria-hidden': 'true' }, '?'));
+  return h('button', { type: 'button', className: 'dot', 'aria-label': name, title: name, onclick: () => openGuide(topic) }, mark);
 }

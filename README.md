@@ -45,7 +45,7 @@ You have 5 seconds to undo a gesture. A deleted task stays in the sheet, marked 
 
 ### Sharing and privacy
 
-- Share from ⚙️ → **Members** with the person's Google email: Google sends them an invitation link. They open it, sign in with that account and pick the shared sheet once.
+- Share from ⚙️ → **Members** with the person's Google email, then tap **Send the invitation** and send the link by text or Messenger. They tap it, sign in with that account and confirm the board once in Google's window (in the browser or in the Android app). Google's own email is only a backup.
 - Or share from Google Sheets (⚙️ → **Open the Google Sheet**); they then use **Choose a sheet** → **Shared with me**.
 - Access is exactly what Google sharing allows. Anyone with access to the sheet sees every task in it.
 - The app only reaches the files it creates or that you pick (`drive.file`), not the rest of your Drive.
@@ -73,6 +73,8 @@ python3 e2e/run.py  # browser, with a fake Google (Playwright)
 ```
 
 To run your own copy, create a Google Cloud project with the Sheets, Drive and Picker APIs, a web OAuth client for your address, and an API key restricted to the Picker (allowed sites: your address and `https://docs.google.com/*`). Put the client ID, key and project number in [`js/config.js`](js/config.js). These values are public by design. **Never put a secret key there.**
+
+Android invitation links are App Links: [`.well-known/assetlinks.json`](.well-known/assetlinks.json) must list the SHA-256 fingerprint of every certificate that signs the app (the CI debug key today, the Play app signing key later). Without it, links open in the browser.
 
 The sheet has a `Tâches` tab (21 columns, task IDs like `T-001` never reused, dates as `YYYY-MM-DD HH:MM` text) and a `Schéma` tab that feeds the drop-down lists. Columns V and W hold signatures and column X links recurring tasks, only if those columns are free.
 
@@ -121,7 +123,7 @@ Tu as 5 secondes pour annuler un geste. Une tâche supprimée reste dans la feui
 
 ### Partage et vie privée
 
-- Partage depuis ⚙️ → **Membres** avec le courriel Google de la personne : Google lui envoie un lien d'invitation. Elle l'ouvre, se connecte avec ce compte et choisit la feuille partagée une fois.
+- Partage depuis ⚙️ → **Membres** avec le courriel Google de la personne, puis touche **Envoyer l'invitation** et envoie le lien par texto ou Messenger. Elle le touche, se connecte avec ce compte et confirme le tableau une seule fois dans la fenêtre de Google (dans le navigateur ou dans l'appli Android). Le courriel de Google ne sert que de secours.
 - Ou partage depuis Google Sheets (⚙️ → **Ouvrir la feuille Google**) ; elle utilise alors **Choisir une feuille** → **Partagées avec moi**.
 - L'accès est exactement celui du partage Google. Toute personne qui a accès à la feuille voit toutes ses tâches.
 - L'application n'atteint que les fichiers qu'elle crée ou que tu choisis (`drive.file`), pas le reste de ton Drive.
@@ -149,5 +151,7 @@ python3 e2e/run.py  # navigateur, avec un Google simulé (Playwright)
 ```
 
 Pour héberger ta propre copie, crée un projet Google Cloud avec les API Sheets, Drive et Picker, un client OAuth Web pour ton adresse et une clé API limitée au Picker (sites permis : ton adresse et `https://docs.google.com/*`). Mets l'ID client, la clé et le numéro de projet dans [`js/config.js`](js/config.js). Ces valeurs sont faites pour être visibles. **N'y mets jamais de clé secrète.**
+
+Les liens d'invitation ouvrent l'appli Android grâce aux App Links : [`.well-known/assetlinks.json`](.well-known/assetlinks.json) doit contenir l'empreinte SHA-256 de chaque certificat qui signe l'appli (la clé de débogage de la CI aujourd'hui, la clé de signature Play plus tard). Sans elle, les liens s'ouvrent dans le navigateur.
 
 La feuille a un onglet `Tâches` (21 colonnes, IDs comme `T-001` jamais réutilisés, dates en texte `AAAA-MM-JJ HH:MM`) et un onglet `Schéma` qui alimente les listes. Les colonnes V et W servent aux signatures et X à la récurrence, seulement si elles sont libres.

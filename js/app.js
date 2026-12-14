@@ -13,7 +13,7 @@ import { syncMirror, calendarApi } from './mirror.js';
 import { syncAlarms, cancelAlarms } from './alarms.js';
 import * as views from './views.js';
 import { changesFor, validate, defaults, REMEMBERED } from './actions.js';
-import { COLUMNS, UNASSIGNED, BASE_CHOICES, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName } from './schema.js';
+import { COLUMNS, UNASSIGNED, BASE_CHOICES, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName, fold } from './schema.js';
 import { formatDate, weekDays, addDays } from './dates.js';
 import { THEMES, NEUTRAL } from './themes.js';
 import { celebrate, softly } from './effects.js';
@@ -22,18 +22,29 @@ import { sheetLanguage } from './sheetlang.js';
 import { connected, sessionKeeper } from './session.js';
 import { helpPanel, reportLink } from './help.js';
 import { helpDot } from './guide.js';
-import { inviteFrom, inviteLink, shareSheet } from './invite.js';
+import { inviteFrom, inviteDetails, inviteFromUrl, inviteLink, inAppBrowser, intentLink, sendInvite, copyLink, shareSheet } from './invite.js';
+import { welcomeSteps, confirmSteps, otherAppSteps, joinedPanel, progress, joinHelp } from './join.js';
 
 const demo = new URLSearchParams(location.search).has('demo');
 const configured = Boolean(config.clientId && config.apiKey && config.appId);
 const $ = (id) => document.getElementById(id);
 
+const inApp = () => Boolean(window.Capacitor?.isNativePlatform?.());
+const site = config.site ?? `${location.origin}${location.pathname}`;
+
 // Lien d'invitation : gardé jusqu'à l'ouverture du tableau, même à travers la connexion.
 const invited = inviteFrom(location.search);
+// Dans le navigateur de Messenger ou semblable, l'adresse reste entière : « Ouvrir dans le navigateur » la reprend.
+let inOtherApp = Boolean(invited) && !inApp() && inAppBrowser(navigator.userAgent, Boolean(navigator.standalone));
 if (invited && !demo) {
-  store.set('invite', invited);
-  history.replaceState(null, '', location.pathname);
+  store.set('invite', { id: invited, ...inviteDetails(location.hash) });
+  if (!inOtherApp) history.replaceState(null, '', location.pathname);
 }
+// Les versions d'avant ne gardaient que l'identifiant.
+const pendingInvite = () => {
+  const saved = store.get('invite');
+  return typeof saved === 'string' ? { id: saved, from: '', board: '' } : saved;
+};
 const main = $('main'), dialog = $('dialog'), peopleBox = $('people'), toastBox = $('toast');
 
 let session = demo ? null : store.get('session');
@@ -121,7 +132,6 @@ function friendly(error) {
 }
 
 // ---------- Alarmes du téléphone (appli Android seulement) ----------
-const inApp = () => Boolean(window.Capacitor?.isNativePlatform?.());
 const alarmsPlugin = () => (inApp() ? window.Capacitor.Plugins?.LocalNotifications : null);
 let alarmQueue = Promise.resolve();
 
@@ -320,7 +330,7 @@ function needsSignIn() {
 
 async function reconnect() {
   const before = session?.email;
-  session = await google_.signIn(config.clientId);
+  session = await google_.signIn(config.clientId, { email: before });
   store.set('session', session);
   if (session.email !== before || !repo) return start(); // autre compte, ou aucun tableau ouvert
   unreachable = false;
@@ -381,18 +391,34 @@ const members = () => choices['Assigné à'].filter((n) => n !== UNASSIGNED);
 // Deuxième fenêtre, par-dessus le formulaire : rien de ce qui est tapé n'est perdu.
 function openMembers(form) {
   if (needsSignIn()) return;
-  let notice = '';
-  const draw = () => peopleBox.replaceChildren(peoplePanel({ names: members(), me, readOnly, save, share: demo ? null : share, notice, onClose: () => peopleBox.close() }));
+  let invitation = null;
+  const draw = () => peopleBox.replaceChildren(peoplePanel({
+    names: members(), me, readOnly, save, redraw: draw, onClose: () => peopleBox.close(),
+    sharing: demo ? null : { share, send, copy, resend: () => { invitation = { email: '' }; draw(); peopleBox.scrollTop = 0; }, invitation },
+  }));
+  const link = () => inviteLink(site, board.id, { from: session.name || me, board: board.title });
+  const outcome = (result) => ({
+    shared: t('Invitation prête : termine l\'envoi dans l\'appli choisie.'),
+    copied: t('Lien copié. Colle-le dans un texto ou Messenger.'),
+    manual: t('Copie ce lien : {link}', { link: link() }),
+    cancelled: '',
+  })[result];
+  const send = async (email) => outcome(await sendInvite({ plugin: invitePlugin(), navigator }, {
+    title: 'ConsiderTaskDone', url: link(),
+    text: email ? t('Je t\'invite à notre liste de tâches partagée. Touche le lien, puis connecte-toi avec {email}.', { email })
+      : t('Je t\'invite à notre liste de tâches partagée. Touche le lien pour la voir.'),
+  }));
+  const copy = async () => outcome(await copyLink(navigator, link()));
   async function share(email) {
-    const link = inviteLink(config.site ?? `${location.origin}${location.pathname}`, board.id);
     try {
+      // Le courriel de Google sert de secours : son bouton « Ouvrir » mène à la feuille, pas à l'appli.
       await shareSheet(keeper.fetch((...request) => fetch(...request)), await token(), board.id,
-        { email, message: t('Ouvre ce lien pour voir nos tâches dans ConsiderTaskDone : {link}', { link }) });
+        { email, message: t('Touche ce lien pour voir nos tâches dans ConsiderTaskDone (pas le bouton « Ouvrir » de Google) : {link}', { link: link() }) });
     } catch (error) {
       throw new Error(error instanceof TypeError ? friendly(error) : error.message);
     }
-    notice = t('Feuille partagée avec {email}. Lien à lui envoyer au besoin : {link}', { email, link });
-    draw();
+    invitation = { email };
+    peopleBox.scrollTop = 0;
   }
   async function save(change) {
     const before = members();
@@ -641,41 +667,118 @@ function showBoards() {
     h('button', { type: 'button', className: 'link', onclick: signOut }, t('Se déconnecter')));
 }
 
-// Sans le sélecteur web de Google : la liste des feuilles que l'appli peut voir.
+// Sans le sélecteur web de Google : la liste des feuilles que l'appli peut voir, et la fenêtre d'Android pour les autres.
 async function chooseSheet() {
   const sheets = await google_.listSheets(await token());
   return new Promise((resolve) => {
     const answer = (sheet) => { resolve(sheet); closeDialog(); };
+    const search = async () => {
+      const found = await google_.pickSheet(config, null, { email: session.email });
+      if (found) answer(found);
+    };
     openDialog(h('div', {},
       h('h2', {}, t('Choisir une feuille')),
-      !sheets.length && h('p', {}, t('Aucune feuille pour l\'instant. Ouvre-la une première fois sur le site, ou crée ton tableau ici.')),
-      h('p', { className: 'hint' }, t('Une feuille partagée n\'apparaît pas ? Ouvre d\'abord le lien reçu par courriel.')),
+      !sheets.length && h('p', {}, t('Aucune feuille pour l\'instant. Cherche-la dans Google Drive, ou crée ton tableau ici.')),
+      h('p', { className: 'hint' }, t('Un tableau partagé n\'apparaît pas ? Cherche-le dans Google Drive, ou touche le lien d\'invitation.')),
       ...sheets.map((sheet) => h('button', { type: 'button', className: 'ghost', onclick: () => answer(sheet) }, sheet.title)),
+      h('button', { type: 'button', className: 'ghost', onclick: (e) => busy(e.currentTarget, search) }, t('Chercher dans Google Drive')),
       h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: () => answer(null) }, t('Fermer')))));
     dialog.addEventListener('close', () => resolve(null), { once: true });
   });
 }
 
-// La personne invitée choisit la feuille une fois : Google donne alors à l'appli le droit de l'ouvrir.
-function showInvite() {
-  const fileId = store.get('invite');
-  const done = () => store.set('invite', null);
+// ---------- Invitation reçue ----------
+const invitePlugin = () => (inApp() ? window.Capacitor.Plugins?.Invite : null);
+
+// Appli Android : le lien qui l'a ouverte, ou touché pendant qu'elle était ouverte.
+async function takeLink() {
+  const { url } = await invitePlugin()?.getLink() ?? {};
+  const invite = url ? inviteFromUrl(url, site) : null;
+  if (invite) store.set('invite', invite);
+  return Boolean(invite);
+}
+
+async function signInAs(options) {
+  session = await google_.signIn(config.clientId, options);
+  store.set('session', session);
+  api = googleApi();
+}
+
+// Une erreur pendant l'invitation reste à l'écran, à côté de ce qu'il faut toucher.
+const joinStep = (job) => async (button) => {
+  button.disabled = true;
+  try { await job(); } catch (error) { showInvite({ message: friendly(error) }); }
+};
+
+// Première arrivée sur ce tableau : un court « c'est fait ».
+function celebrateJoin({ from }) {
+  celebrate();
+  openDialog(joinedPanel({ name: me, from, onClose: closeDialog }));
+  // Point d'accroche pour un guide de l'accueil : il peut écouter « ctd:joined ».
+  dialog.addEventListener('close', () => dispatchEvent(new CustomEvent('ctd:joined')), { once: true });
+}
+
+const knows = (id) => store.get(userKey('boards'), []).some((b) => b.id === id);
+
+// Faux si ce compte n'a pas (encore) le droit d'ouvrir le tableau.
+async function tryJoin(invite) {
+  const known = knows(invite.id);
+  try {
+    await openBoard(invite.id, { joining: invite });
+  } catch (error) {
+    if (error.status === 403 || error.status === 404) return false;
+    throw error;
+  }
+  store.set('invite', null);
+  if (!known) celebrateJoin(invite);
+  return true;
+}
+
+// Déjà permis (son propre lien, ou confirmé sur un autre appareil) : pas de fenêtre de Google.
+async function openInvite() {
+  // Déjà sur cet appareil : la copie s'affiche même si la connexion est expirée.
+  if (!signedIn() && !knows(pendingInvite().id)) return showInvite();
+  if (!main.firstChild) screen(h('p', {}, t('Un instant…')));
+  try {
+    if (!await tryJoin(pendingInvite())) showInvite();
+  } catch (error) {
+    showInvite({ message: friendly(error) });
+  }
+}
+
+// Sans session : la bienvenue. Avec : la personne confirme le tableau une fois dans la fenêtre de Google,
+// ce qui donne à l'appli le droit de l'ouvrir avec son compte.
+function showInvite(problem = null) {
+  const invite = pendingInvite();
+  const onLater = () => { store.set('invite', null); start(); };
   if (!signedIn()) google_.preload().catch(() => {});
-  screen(
-    h('h1', {}, t('Tableau partagé')),
-    h('p', {}, t('Connecté : {email}', { email: session.email })),
-    h('p', {}, t('Pour que l\'appli puisse l\'ouvrir, choisis la feuille une fois dans la fenêtre de Google.')),
-    h('button', { type: 'button', className: 'primary', id: 'accept', onclick: (e) => busy(e.currentTarget, async () => {
-      let id = store.get(userKey('boards'), []).find((b) => b.id === fileId)?.id;
-      if (!id) {
-        if (!signedIn()) await reconnect();
-        id = inApp() ? (await chooseSheet())?.id : (await google_.pickSheet(config, await token(), { fileId }))?.id;
-      }
-      if (!id) return;
-      await openBoard(id);
-      done();
-    }) }, t('Choisir le tableau partagé')),
-    h('button', { type: 'button', className: 'link', onclick: () => { done(); start(); } }, t('Plus tard')));
+  if (!session) {
+    const appLink = !inApp() && /Android/.test(navigator.userAgent) && intentLink(inviteLink(site, invite.id, invite), 'com.considertaskdone.app');
+    screen(...welcomeSteps({ invite, problem, onLater, appLink, onSignIn: joinStep(async () => { await signInAs(); await start(); }) }));
+  } else {
+    screen(...confirmSteps({
+      invite, email: session.email, problem, onLater,
+      onChangeAccount: joinStep(async () => { await signInAs({ choose: true }); await start(); }),
+      onConfirm: joinStep(async () => {
+        if (!signedIn()) await signInAs({ email: session.email });
+        await google_.pickSheet(config, inApp() ? null : await token(), { fileId: invite.id, email: session.email });
+        // Quoi qu'ait répondu la fenêtre, c'est Google Drive qui dit si le droit a été donné.
+        if (!await tryJoin(invite)) showInvite({});
+      }),
+    }));
+  }
+  main.querySelector('.recover')?.scrollIntoView({ block: 'nearest' });
+}
+
+function showOtherApp() {
+  const invite = pendingInvite();
+  const link = inviteLink(site, invite.id, invite);
+  const android = /Android/.test(navigator.userAgent);
+  screen(...otherAppSteps({
+    invite, android, chromeLink: intentLink(link, 'com.android.chrome'),
+    onCopy: async () => (await copyLink(navigator, link) === 'copied' ? t('Lien copié. Colle-le dans {browser}.', { browser: android ? 'Chrome' : 'Safari' }) : t('Copie ce lien : {link}', { link })),
+    onAnyway: () => { inOtherApp = false; start(); },
+  }));
 }
 
 function confirmLoss(count) {
@@ -706,15 +809,37 @@ async function signOut() {
 
 const OTHER = '\u0000autre'; // ne peut pas être le nom d'un membre
 
-function askIdentity(names) {
+// Personne invitée : son nom s'il se devine sans risque, jamais celui de qui invite ; sinon elle choisit.
+function guessName(names, from) {
+  const others = names.filter((n) => fold(n) !== fold(from));
+  const mine = fold(session?.name ?? '');
+  return (mine && others.find((n) => mine.startsWith(fold(n)) || fold(n).startsWith(mine))) || (others.length === 1 ? others[0] : '');
+}
+
+function askIdentity(names, joining = null) {
   return new Promise((resolve) => {
-    const known = select('known', [...names, OTHER], names[0], {}, (name) => (name === OTHER ? t('Autre nom') : name));
+    const guess = joining ? guessName(names, joining.from) : names[0];
+    const known = select('known', [...names, OTHER], guess, {}, (name) => (name === OTHER ? t('Autre nom') : name));
+    if (!names.length) known.value = OTHER;
+    else if (!guess) {
+      known.prepend(option('', t('Choisis ton nom')));
+      known.value = '';
+    }
     const other = h('input', { name: 'other', value: session?.name ?? '', 'aria-label': t('Ton nom') });
+    const otherRow = h('label', {}, t('Ton nom'), other);
+    const next = h('button', { type: 'button', className: 'primary big', id: 'identity', onclick: () => resolve(known.value === OTHER ? other.value.trim() || t('Moi') : known.value) }, t('Continuer'));
+    const toggle = () => {
+      otherRow.hidden = known.value !== OTHER;
+      next.disabled = !known.value;
+    };
+    known.addEventListener('change', toggle);
+    toggle();
     screen(
-      h('h1', {}, t('Dans cette feuille, qui es-tu ?')),
-      h('p', {}, t('Ce nom apparaît dans « Créé par » et sert à trouver tes tâches.')),
-      known, h('label', {}, t('Si tu choisis « Autre nom »'), other),
-      h('button', { type: 'button', className: 'primary', id: 'identity', onclick: () => resolve(known.value === OTHER ? other.value.trim() || t('Moi') : known.value) }, t('Continuer')));
+      joining && progress(3),
+      h('h1', {}, t('Dans ce tableau, qui es-tu ?')),
+      h('p', {}, t('Ce nom sert à trouver tes tâches.')),
+      known, otherRow, next,
+      joining && joinHelp());
   });
 }
 
@@ -763,7 +888,7 @@ async function revalidate() {
   }
 }
 
-async function openBoard(id) {
+async function openBoard(id, { joining = null } = {}) {
   const candidate = boardStore(id);
   const saved = demo ? DEMO_ME : store.get(userKey(`me.${id}`));
   const cached = await candidate.cached();
@@ -782,7 +907,7 @@ async function openBoard(id) {
   // Un nom retiré de la liste ailleurs n'est pas rajouté en silence : on redemande.
   const known = saved && (!names.length || names.includes(saved) || !info.canEdit) ? saved : null;
   me = known ?? matchName(session?.name, names);
-  if (!me) me = (await askIdentity(names)).replaceAll(',', ' ');
+  if (!me) me = (await askIdentity(names, joining)).replaceAll(',', ' ');
   if (!demo) {
     store.set(userKey(`me.${id}`), me);
     remember({ id, title: info.title });
@@ -843,15 +968,15 @@ $('tabs').addEventListener('click', (e) => {
 });
 
 async function start() {
-  const invite = !demo && store.get('invite');
   if (demo) {
     api = demoApi();
     return openBoard('demo');
   }
-  const asked = invite ? t('Tu es invité à un tableau partagé. Connecte-toi avec le compte Google qui a reçu l\'invitation.') : '';
-  if (!session) return showWelcome(asked);
+  const invite = pendingInvite();
+  if (invite && inOtherApp) return showOtherApp();
+  if (!session) return invite ? showInvite() : showWelcome();
   api = googleApi();
-  if (invite) return showInvite();
+  if (invite) return openInvite();
   const expired = t('Ta connexion a expiré. Reconnecte-toi.');
   const active = store.get(userKey('active'));
   if (!active) return signedIn() ? showBoards() : showWelcome(expired);
@@ -870,6 +995,14 @@ addEventListener('offline', () => render());
 setInterval(() => { if (waiting && navigator.onLine && signedIn() && !dialog.open && !document.hidden) refresh({ quiet: true }); }, 30e3);
 if (!inApp()) navigator.serviceWorker?.register('sw.js').catch(() => {}); // l'appli a déjà ses fichiers
 
+// Appli Android : un lien touché alors qu'elle est déjà ouverte.
+addEventListener('invitation', async () => {
+  if (!await takeLink()) return;
+  peopleBox.close();
+  closeDialog();
+  start();
+});
+
 translatePage();
 applyTheme();
-start();
+takeLink().catch(() => {}).then(start);

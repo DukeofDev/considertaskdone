@@ -178,6 +178,101 @@ h2 .dot { align-self: center; margin: -.7rem 0 -.7rem -.4rem; }
 @keyframes g-ring { 0%, 40%, 100% { transform: none; } 5%, 17%, 29% { transform: rotate(18deg); } 11%, 23%, 35% { transform: rotate(-18deg); } }
 @keyframes g-drop { 0%, 18% { opacity: 0; transform: translateY(1.5rem); } 32%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
+/* ---------- Invitation : membres, puis les écrans de la personne invitée ---------- */
+.invitation { display: flex; flex-direction: column; gap: .6rem; padding: .9rem; border: 2px solid var(--accent); border-radius: 22px; background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.invitation h3, .invitation p { margin: 0; overflow-wrap: anywhere; }
+.invitation h3 { font-size: 1rem; }
+.invitation [role=status]:empty, .welcome [role=status]:empty { display: none; }
+.big { min-height: 54px; font-size: 1.05rem; font-weight: 700; flex: none; }
+a.big.primary { display: grid; place-content: center; color: var(--on-accent); }
+.welcome:has(.progress, .join-logo) { text-align: center; padding-top: .5rem; gap: .65rem; }
+.welcome:has(.progress, .join-logo) h1, .welcome:has(.progress, .join-logo) p { margin: 0; }
+.welcome:has(.progress, .join-logo) h1 { font-size: 1.6rem; line-height: 1.2; overflow-wrap: anywhere; }
+.welcome > .progress:first-child { margin-top: .2rem; }
+.welcome .howto { align-self: center; margin: 0; padding-left: 1.3rem; text-align: left; }
+.welcome:has(.progress) select, .welcome:has(.progress) label { text-align: left; }
+.join-logo { align-self: center; border-radius: 16px; }
+.lead { color: var(--muted); }
+.boardchip { align-self: center; max-width: 100%; padding: .2rem .9rem; border-radius: 99px; background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 700; overflow-wrap: anywhere; }
+.progress { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; padding: 0; list-style: none; font-size: .8rem; color: var(--muted); }
+.progress li { position: relative; display: flex; flex-direction: column; align-items: center; gap: .2rem; }
+.progress li + li::before { content: ''; position: absolute; top: .75rem; right: calc(50% + 1.1rem); width: calc(100% - 2.2rem); height: 2px; background: var(--line); }
+.progress li.done::before, .progress li[aria-current]::before { background: var(--accent); }
+.progress b { width: 1.6rem; height: 1.6rem; border-radius: 50%; display: grid; place-content: center; border: 2px solid var(--line); background: var(--card); }
+.progress .done b { border-color: var(--accent); color: var(--accent); }
+.progress [aria-current] { color: var(--text); font-weight: 700; }
+.progress [aria-current] b { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.needhelp { align-self: center; flex: none; display: inline-flex; align-items: center; gap: .5rem; font-weight: 600; }
+.needhelp span { width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 2px solid var(--accent); color: var(--accent); display: grid; place-content: center; font: 700 .85rem/1 system-ui, sans-serif; }
+.recover { display: flex; flex-direction: column; gap: .5rem; padding: .8rem; border: 2px solid var(--danger); border-radius: 18px; scroll-margin: 5rem 0 1rem; }
+.account { display: flex; flex-direction: column; align-items: center; overflow-wrap: anywhere; }
+.welcome > .scene, .welcome .scene { flex: none; }
+
+/* Film : les trois images côte à côte ; avec animation, une à la fois. */
+.film { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; padding: .6rem; height: auto; }
+.frame { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: .5rem; min-height: 7.5rem; }
+.frame > div { flex: 1; width: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: .4rem; padding: .4rem; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
+.frame small { font-weight: 700; line-height: 1.2; }
+.f-face { width: 2.6rem; height: 2.6rem; border-radius: 50%; background: color-mix(in srgb, var(--accent) 22%, var(--card)); display: grid; place-content: center; font-size: 1.4rem; }
+.f-lines { display: flex; flex-direction: column; align-items: center; gap: .25rem; width: 100%; }
+.f-lines i, .f-task i { height: .35rem; border-radius: 9px; background: var(--line); }
+.f-lines i { width: 80%; }
+.f-lines i + i { width: 55%; }
+.f-row { display: flex; align-items: center; justify-content: center; gap: .4rem; width: 100%; padding: .25rem 0; border-radius: 9px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.f-row b, .f-task b { color: var(--accent); }
+.f-button { width: 70%; height: .9rem; border-radius: 99px; background: var(--accent); }
+.f-task { display: flex; align-items: center; gap: .35rem; width: 85%; }
+.f-task i { flex: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .film { display: block; position: relative; height: 10rem; padding: 0; }
+  .frame { position: absolute; inset: .7rem 3.5rem; animation: g-frame 9s ease-in-out infinite both; }
+  .frame:nth-child(2) { animation-delay: 3s; }
+  .frame:nth-child(3) { animation-delay: 6s; }
+}
+@keyframes g-frame { 0% { opacity: 0; transform: translateX(2rem); } 5%, 30% { opacity: 1; transform: none; } 35%, 100% { opacity: 0; transform: translateX(-2rem); } }
+
+/* La fenêtre de Google : ligne touchée, puis « Sélectionner ». */
+.picker { height: 10.5rem; text-align: left; }
+.g-window { position: absolute; inset: .7rem 1.6rem; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
+.g-bar { height: 2rem; padding: 0 .8rem; display: flex; align-items: center; border-bottom: 1px solid var(--line); font-size: .8rem; font-weight: 700; color: var(--muted); }
+.g-row { display: flex; align-items: center; gap: .6rem; margin: .6rem; padding: .5rem .6rem; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); animation: g-choose 6s infinite; }
+.g-row .g-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.g-row b { color: var(--accent); animation: g-checked 6s infinite; }
+.g-select { position: absolute; right: .7rem; bottom: .7rem; padding: .35rem 1rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: .85rem; font-weight: 700; animation: g-press 6s infinite; }
+.picker .g-finger { left: 55%; top: 4.3rem; opacity: 0; animation: g-pickfinger 6s ease-in-out infinite; }
+@keyframes g-choose { 0%, 28% { background: transparent; } 34%, 100% { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
+@keyframes g-checked { 0%, 28% { opacity: 0; transform: scale(0); } 36% { transform: scale(1.4); } 42%, 100% { opacity: 1; transform: none; } }
+@keyframes g-press { 0%, 68%, 80%, 100% { transform: none; } 73% { transform: scale(.85); } }
+@keyframes g-pickfinger { 0%, 8% { opacity: 0; transform: translate(2rem, 3rem); } 22% { opacity: 1; transform: none; } 30% { transform: scale(.8); } 38%, 48% { opacity: 1; transform: none; } 66% { opacity: 1; transform: translate(3.6rem, 3.1rem); } 73% { opacity: 1; transform: translate(3.6rem, 3.1rem) scale(.8); } 86%, 100% { opacity: 0; transform: translate(3.6rem, 3.1rem); } }
+
+/* Sortir du navigateur d'une autre appli : « ⋯ », puis « Ouvrir dans le navigateur ». */
+.browser { height: 8.5rem; }
+.b-window { position: absolute; inset: .7rem 1.6rem; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
+.b-bar { display: flex; align-items: center; gap: .6rem; height: 2.4rem; padding: 0 .7rem; border-bottom: 1px solid var(--line); }
+.b-bar i { flex: 1; height: .9rem; border-radius: 99px; background: var(--line); }
+.b-bar b { width: 1.8rem; height: 1.8rem; border-radius: 50%; display: grid; place-content: center; animation: g-dots 5s infinite; }
+.b-menu { position: absolute; right: .5rem; top: 2.7rem; padding: .55rem .8rem; border-radius: 12px; background: var(--bg); border: 2px solid var(--accent); font-size: .85rem; font-weight: 700; animation: g-menu 5s infinite; }
+.browser .g-finger { right: 2rem; top: 1.3rem; opacity: 0; animation: g-menufinger 5s ease-in-out infinite; }
+@keyframes g-dots { 0%, 12%, 40%, 100% { background: transparent; } 18%, 30% { background: color-mix(in srgb, var(--accent) 35%, transparent); } }
+@keyframes g-menu { 0%, 28% { opacity: 0; transform: translateY(-.5rem); } 36%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes g-menufinger { 0% { opacity: 0; transform: translate(-2rem, 3rem); } 14% { opacity: 1; transform: none; } 20% { transform: scale(.8); } 28% { transform: none; } 55% { opacity: 1; transform: translate(-3rem, 2.7rem); } 62% { opacity: 1; transform: translate(-3rem, 2.7rem) scale(.8); } 75%, 100% { opacity: 0; transform: translate(-3rem, 2.7rem); } }
+
+/* « C'est fait » */
+.joined { display: flex; flex-direction: column; gap: .7rem; text-align: center; }
+.joined h2 { justify-content: center; margin: 0; font-size: 1.4rem; }
+.joined p { margin: 0; }
+.finale { height: 8rem; }
+.g-done { position: absolute; left: calc(50% - 2.5rem); top: 1.5rem; width: 5rem; height: 5rem; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-content: center; font-size: 2.8rem; animation: g-land .6s var(--spring) both; }
+.bit { position: absolute; left: 50%; top: 50%; width: .6rem; height: .6rem; border-radius: 99px; background: var(--accent); transform: translate(var(--x), var(--y)); animation: g-burst .9s ease-out .25s both; }
+.bit:nth-of-type(1) { --x: -6rem; --y: -2rem; }
+.bit:nth-of-type(2) { --x: 5.5rem; --y: -2.4rem; background: #f59e0b; }
+.bit:nth-of-type(3) { --x: -4.5rem; --y: 1.6rem; background: #ec4899; }
+.bit:nth-of-type(4) { --x: 6.2rem; --y: 1rem; background: #3b82f6; }
+.bit:nth-of-type(5) { --x: -7.5rem; --y: .2rem; background: #3b82f6; }
+.bit:nth-of-type(6) { --x: 4.4rem; --y: 2.4rem; background: #f59e0b; }
+@keyframes g-land { from { transform: scale(0); } }
+@keyframes g-burst { from { opacity: 0; transform: none; } }
+
 /* Grand écran (PC, tablette couchée) : la largeur sert à montrer plusieurs listes d'un coup. */
 @media (min-width: 900px) {
   header { padding-left: max(.75rem, calc(50vw - 37.5rem)); padding-right: max(.75rem, calc(50vw - 37.5rem)); }

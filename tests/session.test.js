@@ -44,6 +44,14 @@ test('appli : jeton expiré renouvelé en silence, une seule fois pour les deman
   assert.equal(box.session.expires, NOW + 55 * 60000);
 });
 
+test('appli : le renouvellement vise le compte de la session, pas celui par défaut du téléphone', async () => {
+  const asked = [];
+  const box = { session: alex() };
+  const keeper = sessionKeeper({ get: () => box.session, set: (next) => { box.session = next; }, renew: async (...args) => { asked.push(args); return fresh(); }, now: () => NOW });
+  await keeper.token();
+  assert.deepEqual(asked, [['vieux', 'alex@exemple.test']]);
+});
+
 test('sans réseau : on réessaiera, la personne reste connectée', async () => {
   const box = setup(alex(), fail('NETWORK'));
   await assert.rejects(box.keeper.token(), TypeError);

@@ -29,9 +29,9 @@ def confirme(page):
 def shot(page, name):
     if SHOTS: page.screenshot(path=str(SHOTS / f'{name}.png'))
 
-def new_page(browser, errors, dark=False, workers='block', lang='fr-CA'):
+def new_page(browser, errors, dark=False, workers='block', lang='fr-CA', ua=None):
     # Le service worker est bloqué sauf pour son propre test : il contournerait le faux Google.
-    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark' if dark else 'light', locale=lang, service_workers=workers)
+    ctx = browser.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark' if dark else 'light', locale=lang, service_workers=workers, user_agent=ua)
     ctx.add_init_script(SPEECH)
     page = ctx.new_page()
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -156,6 +156,8 @@ class FakeGoogle:
         self.sheets, self.gemini_calls, self.user, self.down, self.denied = {}, [], ('alex@exemple.test', 'Alex'), False, False
         self.calendars, self.events, self.serial, self.revoked = [], {}, 0, False
         self.prefix, self.shares, self.share_denied = 'feuille', [], False
+        # strict : comme drive.file, le partage ne suffit pas, il faut avoir créé ou confirmé le tableau.
+        self.strict, self.grants = False, set()
 
     def agenda(self, req, reply):
         if self.revoked: return reply({'error': {'message': 'insufficient scopes'}}, 403)
@@ -181,6 +183,7 @@ class FakeGoogle:
 
     def rights(self, sid):
         sheet = self.sheets.get(sid)
+        if self.strict and (self.user[0], sid) not in self.grants: return None
         return sheet and sheet['access'].get(self.user[0])
 
     def handle(self, route):
@@ -190,6 +193,11 @@ class FakeGoogle:
             route.fulfill(status=status, content_type='application/json', body=json.dumps(body), headers={'access-control-allow-origin': '*'})
         if self.denied: return reply({'error': {'message': 'Invalid Credentials'}}, 401)
         if 'calendar/v3' in url: return self.agenda(req, reply)
+        if 'fake/grant' in url:                                  # la fenêtre de Google : elle ne montre que ce qu'on peut voir
+            sid = url.split('id=')[1]
+            ok = self.user[0] in self.sheets.get(sid, {}).get('access', {})
+            if ok: self.grants.add((self.user[0], sid))
+            return reply({'ok': ok})
         if 'userinfo' in url: return reply({'email': self.user[0], 'given_name': self.user[1]})
         if 'generativelanguage' in url:
             self.gemini_calls.append(req.headers.get('x-goog-api-key'))
@@ -213,6 +221,7 @@ class FakeGoogle:
             sid = f'{self.prefix}{len(self.sheets) + 1}'
             self.sheets[sid] = {'title': body['properties']['title'], 'access': {self.user[0]: 'writer'},
                                 'tabs': {s['properties']['title']: [] for s in body['sheets']}}
+            self.grants.add((self.user[0], sid))
             return reply({'spreadsheetId': sid})
         sid = path.split('/spreadsheets/')[1].split('/')[0].split(':')[0]
         if not self.rights(sid): return reply({'error': {'message': 'The caller does not have permission'}}, 403)
@@ -246,18 +255,21 @@ class FakeGoogle:
         return reply({'values': [row[c:c2 + 1] for row in rows[r:(r2 + 1) if r2 is not None else None]]})
 
 GSI = """window.google = window.google || {}; google.accounts = { oauth2: {
-  initTokenClient: (o) => ({ requestAccessToken: () => { window.__scope = o.scope; o.callback({ access_token: 'jeton', expires_in: 3600 }); } }),
+  initTokenClient: (o) => ({ requestAccessToken: (more) => { window.__scope = o.scope; window.__prompt = more?.prompt; o.callback({ access_token: 'jeton', expires_in: 3600 }); } }),
   hasGrantedAllScopes: () => true } };"""
 PICKER = """window.google = window.google || {}; window.gapi = { load: (n, cb) => cb() };
 google.picker = { ViewId: { SPREADSHEETS: 's' }, Action: { PICKED: 'picked', CANCEL: 'cancel' },
   DocsView: class { setOwnedByMe() { return this; } setLabel() { return this; } setFileIds(ids) { window.__ids = ids; return this; } },
   PickerBuilder: class { constructor() { for (const m of ['setDeveloperKey','setAppId','setOAuthToken','setLocale','addView']) this[m] = () => this; }
     setCallback(cb) { this.cb = cb; return this; }
-    build() { return { setVisible: () => this.cb({ action: 'picked', docs: [{ id: window.__pick, name: 'partagée' }] }) }; } } };"""
-CONFIG = "export default { clientId: 'x.apps.googleusercontent.com', apiKey: 'cle-picker', appId: '123' };"
+    build() { return { setVisible: async () => {
+      const ok = window.__pick && (await (await fetch(`https://www.googleapis.com/fake/grant?id=${window.__pick}`)).json()).ok;
+      this.cb(ok || (window.__pick && !window.__ids) ? { action: 'picked', docs: [{ id: window.__pick, name: 'partagée' }] } : { action: 'cancel' }); } }; } } };"""
+SITE = 'https://app.considertaskdone.com/'
+CONFIG = f"export default {{ clientId: 'x.apps.googleusercontent.com', apiKey: 'cle-picker', appId: '123', site: '{SITE}' }};"
 
-def visitor(browser, errors, fake, lang='fr-CA', query=''):
-    page = new_page(browser, errors, lang=lang)
+def visitor(browser, errors, fake, lang='fr-CA', query='', dark=False, ua=None):
+    page = new_page(browser, errors, lang=lang, dark=dark, ua=ua)
     page.route(re.compile(r'/js/config\.js$'), lambda r: r.fulfill(content_type='text/javascript', body=CONFIG))
     page.route('https://accounts.google.com/gsi/client', lambda r: r.fulfill(content_type='text/javascript', body=GSI))
     page.route('https://apis.google.com/js/api.js', lambda r: r.fulfill(content_type='text/javascript', body=PICKER))
@@ -388,7 +400,7 @@ def google(browser, errors):
 
 def partage(browser, errors):
     fake = FakeGoogle()
-    fake.prefix = 'tableau-de-test-numero-'
+    fake.prefix, fake.strict = 'tableau-de-test-numero-', True
     sid = 'tableau-de-test-numero-1'
     alex = visitor(browser, errors, fake)
     alex.locator('#signin').click()
@@ -396,20 +408,42 @@ def partage(browser, errors):
     opened(alex)
     alex.locator('#settings').click()
     alex.get_by_role('button', name='👥 Membres').click()
+    card_ = alex.locator('#people .invitation')
+    expect(card_).to_have_count(0)
     fake.share_denied = True                                   # Google refuse : rien n'est ajouté
     alex.locator('#newperson').fill('Marie')
     alex.locator('#newemail').fill('marie@exemple.test')
     alex.get_by_role('button', name='Ajouter un membre').click()
     expect(alex.locator('#people .error')).to_contain_text('sharing blocked')
     expect(alex.locator('.people tr[data-name="Marie"]')).to_have_count(0)
+    expect(card_).to_have_count(0)
     fake.share_denied = False
     alex.get_by_role('button', name='Ajouter un membre').click()
     expect(alex.locator('.people tr[data-name="Marie"]')).to_be_visible()
-    expect(alex.locator('#people .banner')).to_contain_text(f'?invite={sid}')
-    shot(alex, 'partage')
+    expect(card_).to_contain_text('marie@exemple.test')
+    send = card_.get_by_role('button', name="Envoyer l'invitation")
+    expect(send).to_be_in_viewport()
+    shot(alex, 'inviter-envoyer')
     [(shared, body, url)] = fake.shares
     assert shared == sid and body == {'type': 'user', 'role': 'writer', 'emailAddress': 'marie@exemple.test'}, body
-    assert f'invite={sid}' in unquote(url)
+    # Le courriel de secours de Google (adresse déjà décodée par le faux Google).
+    assert f'{SITE}?invite={sid}#de=Alex' in url and '«+Ouvrir+»' in url, url
+
+    alex.evaluate("navigator.share = async (data) => { window.__shared = data; }; 0")
+    send.click()
+    expect(card_.locator('[role=status]')).to_contain_text('Invitation')
+    data = alex.evaluate('window.__shared')
+    assert data['url'] == f'{SITE}?invite={sid}#de=Alex', data           # ni courriel ni nom avant le « # »
+    assert 'marie@exemple.test' in data['text'] and 'http' not in data['text'], data
+    alex.evaluate("navigator.clipboard.writeText = async (x) => { window.__copied = x; }; 0")
+    card_.get_by_role('button', name='Copier le lien').click()
+    expect(card_.locator('[role=status]')).to_contain_text('Lien copié')
+    assert alex.evaluate('window.__copied') == data['url']
+    alex.evaluate("navigator.share = undefined; navigator.clipboard.writeText = async () => { throw new Error('non'); }; 0")
+    send.click()                                              # ni partage ni copie : le lien est montré
+    expect(card_).to_contain_text(data['url'])
+    bulle(alex, 'partage')                                    # l'aide reste à côté de la carte d'invitation
+
     alex.locator('#newperson').fill('Robin')                   # sans courriel : un simple nom
     alex.get_by_role('button', name='Ajouter un membre').click()
     expect(alex.locator('.people tr[data-name="Robin"]')).to_be_visible()
@@ -417,25 +451,214 @@ def partage(browser, errors):
     alex.get_by_role('button', name='Partager la feuille avec Robin').click()
     alex.get_by_label('Courriel de Robin').fill('robin@exemple.test')
     alex.get_by_role('button', name='Partager', exact=True).click()
-    expect(alex.locator('#people .banner')).to_contain_text('robin@exemple.test')
+    expect(card_).to_contain_text('robin@exemple.test')
     assert len(fake.shares) == 2
+    alex.get_by_role('button', name='Terminé').click()
+    alex.get_by_role('button', name='👥 Membres').click()      # plus tard : renvoyer le lien, sans repartager
+    expect(card_).to_have_count(0)
+    alex.get_by_role('button', name='Renvoyer le lien').click()
+    expect(card_.get_by_role('button', name="Envoyer l'invitation")).to_be_visible()
+    assert len(fake.shares) == 2
+    print('OK  inviter : courriel, envoi du lien, copie, lien affiché en dernier recours, renvoi')
 
-    fake.user = ('marie@exemple.test', 'Marie-Jo')             # la personne invitée ouvre le lien
-    marie = visitor(browser, errors, fake, query=f'?invite={sid}')
-    expect(marie.locator('.banner')).to_contain_text('invité')
-    assert 'invite' not in marie.url
-    marie.locator('#signin').click()
-    marie.evaluate(f"window.__pick = '{sid}'")
-    shot(marie, 'invitation')
-    marie.locator('#accept').click()
-    marie.locator('select[name="known"]').select_option('Marie')
-    marie.locator('#identity').click()
-    opened(marie)
-    assert marie.evaluate('window.__ids') == sid
-    marie.reload()
-    opened(marie)                                              # l'invitation ne revient pas
-    expect(marie.locator('#accept')).to_have_count(0)
-    print('OK  partage : courriel, lien d\'invitation, ouverture par la personne invitée')
+ANDROID_UA = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36'
+IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)'
+MESSENGER = ANDROID_UA.replace('Pixel 8)', 'Pixel 8; wv)') + ' [FB_IAB/Orca-Android;FBAV/490.0]'
+SHARED = 'tableau-de-test-numero-1'
+DETAILS = 'de=Alex&tableau=Maison'
+
+def shared_board(fake):
+    """Un tableau d'Alex, déjà partagé avec Marie, qui n'a encore rien confirmé."""
+    columns = ['ID', 'Tâche', 'Description', 'Assigné à', 'Échéance', 'Statut', 'Récurrente ?', 'Fréquence', 'Date de création', 'Créé par',
+               'Rappel ?', 'Fréquence du rappel', 'Type', 'Lieu', 'Priorité', 'Durée estimée (min)', 'Catégorie', 'Terminé le', 'Lien',
+               'Participants', 'Fin de récurrence']
+    task = ['T-001', 'Sortir le recyclage', '', 'Marie', '', 'À faire']
+    schema = [['Table', 'Champ', 'Obligatoire ?', 'Unique ?', 'Type / Format', 'Choix possibles']]
+    schema += [['Tâches', c, '', '', '', 'Non assigné, Alex, Marie' if c == 'Assigné à' else ''] for c in columns]
+    fake.prefix, fake.strict = 'tableau-de-test-numero-', True
+    fake.sheets[SHARED] = {'title': 'Maison', 'access': {'alex@exemple.test': 'writer', 'marie@exemple.test': 'writer'},
+                           'tabs': {'Tâches': [columns, task], 'Schéma': schema}}
+
+def plain_words(page):
+    """La personne invitée n'a jamais utilisé l'appli : pas de jargon."""
+    text = page.evaluate('document.body.innerText')
+    found = re.findall(r'(?i)feuille|drive\.file|sélecteur|onglet', text)
+    assert not found, (found, text)
+
+def step(page, number):
+    expect(page.locator('.progress [aria-current="step"]')).to_contain_text(str(number))
+
+def animated(page, scene='main .scene'):
+    return page.evaluate(f"document.querySelector('{scene}').getAnimations({{subtree: true}}).length")
+
+def join_help(page):
+    """Le même « ? » rond à chaque étape ; l'aide dit quoi faire et se ferme sans rien perdre."""
+    page.get_by_role('button', name="Besoin d'aide ?").click()
+    guide = page.locator('#guide[open]')
+    expect(guide).to_contain_text('Changer de compte')
+    expect(guide).to_contain_text('considertaskdone@gmail.com')
+    assert animated(page, '#guide .scene') > 0
+    plain_words(page)
+    guide.get_by_role('button', name='Compris').click()
+    expect(page.locator('#guide[open]')).to_have_count(0)
+
+def invitation(browser, errors):
+    for dark in (False, True):
+        suffix = '-sombre' if dark else ''
+        fake = FakeGoogle()
+        shared_board(fake)
+        fake.user = ('autre@exemple.test', 'Mar')             # d'abord le mauvais compte
+        marie = visitor(browser, errors, fake, dark=dark, ua=ANDROID_UA, query=f'?invite={SHARED}#{DETAILS}')
+        expect(marie.locator('h1')).to_have_text("Alex t'invite !")
+        expect(marie.locator('.welcome')).to_contain_text('« Maison »')
+        expect(marie.locator('.welcome')).to_contain_text('liste de tâches partagée')
+        assert marie.url == URL, marie.url                    # rien ne reste dans l'adresse
+        step(marie, 1)
+        assert animated(marie) > 0
+        expect(marie.locator('main .scene .frame')).to_have_count(3)
+        plain_words(marie)
+        href = marie.get_by_role('link', name="Ouvrir dans l'appli").get_attribute('href')
+        assert href.startswith(f'intent://app.considertaskdone.com/?invite={SHARED}#{DETAILS}#Intent;') and 'package=com.considertaskdone.app' in href, href
+        marie.wait_for_timeout(1200)
+        shot(marie, f'invite-1-bienvenue{suffix}')
+        join_help(marie)
+        marie.locator('#signin').click()
+
+        expect(marie.locator('h1')).to_have_text('Confirme le tableau')
+        step(marie, 2)
+        expect(marie.locator('.welcome')).to_contain_text('autre@exemple.test')
+        assert animated(marie) > 0
+        plain_words(marie)
+        marie.wait_for_timeout(2600)
+        shot(marie, f'invite-2-confirmer{suffix}')
+        join_help(marie)
+        marie.evaluate(f"window.__pick = '{SHARED}'")             # ce compte ne voit pas le tableau : fenêtre vide, puis fermée
+        marie.locator('#accept').click()
+        problem = marie.locator('.recover')
+        expect(problem).to_contain_text('autre@exemple.test')
+        expect(problem).to_be_in_viewport()
+        assert marie.evaluate('window.__ids') == SHARED
+        plain_words(marie)
+        shot(marie, f'invite-3-autre-compte{suffix}')
+        fake.user = ('marie@exemple.test', 'Marie-Jo')
+        marie.evaluate("addEventListener('ctd:joined', () => { document.body.dataset.joined = Number(document.body.dataset.joined || 0) + 1; })")
+        problem.get_by_role('button', name='Changer de compte Google').click()
+        expect(marie.locator('.welcome')).to_contain_text('marie@exemple.test')
+        assert marie.evaluate('window.__prompt') == 'select_account'
+        expect(marie.locator('.recover')).to_have_count(0)
+
+        marie.evaluate("window.__pick = ''")
+        marie.locator('#accept').click()                           # fenêtre fermée sans choisir
+        expect(marie.locator('.recover')).to_be_visible()
+        marie.evaluate(f"window.__pick = '{SHARED}'")
+        marie.locator('#accept').click()
+        expect(marie.locator('h1')).to_have_text('Dans ce tableau, qui es-tu ?')
+        step(marie, 3)
+        plain_words(marie)
+        shot(marie, f'invite-4-qui{suffix}')
+        join_help(marie)
+        expect(marie.locator('select[name="known"]')).to_have_value('Marie')   # jamais le nom de la personne qui invite
+        title, bar = marie.locator('h1').bounding_box(), marie.locator('.progress').bounding_box()
+        assert title['y'] - (bar['y'] + bar['height']) < 30, (bar, title)
+        marie.locator('select[name="known"]').select_option('Marie')
+        marie.locator('#identity').click()
+        joined = marie.locator('#dialog .joined')
+        expect(joined).to_contain_text("C'est fait")
+        expect(joined).to_contain_text('Alex')
+        plain_words(marie)
+        marie.wait_for_timeout(700)
+        shot(marie, f'invite-5-cest-fait{suffix}')
+        expect(marie.locator('body[data-joined]')).to_have_count(0)   # le guide d'accueil attendra la fermeture
+        joined.get_by_role('button', name='Voir les tâches').click()
+        expect(marie.locator('[data-section="mine"]')).to_be_visible()
+        expect(marie.locator('#boardname')).to_have_text('Maison')
+        expect(marie.locator('body')).to_have_attribute('data-joined', '1')
+        marie.reload()                                             # l'invitation ne revient pas
+        expect(marie.locator('[data-section="mine"]')).to_be_visible()
+        expect(marie.locator('#accept, .joined')).to_have_count(0)
+        marie.evaluate(EXPIRE)                                     # le lien retouché plus tard : le tableau, pas les étapes
+        marie.goto(URL + f'?invite={SHARED}#{DETAILS}')
+        expect(marie.locator('[data-section="mine"]')).to_be_visible()
+        expect(marie.locator('#accept, .joined, .progress')).to_have_count(0)
+
+    fake.user = ('marie@exemple.test', 'Marie')                    # déjà confirmé ailleurs : aucune fenêtre de Google
+    again = visitor(browser, errors, fake, query=f'?invite={SHARED}')
+    expect(again.locator('h1')).to_have_text('Tu es invité !')     # lien sans détails
+    again.locator('#signin').click()
+    expect(again.locator('#dialog .joined')).to_contain_text("C'est fait")
+    expect(again.locator('#accept')).to_have_count(0)
+
+    unsure = FakeGoogle()                                          # aucun nom ne ressemble : on ne devine pas
+    shared_board(unsure)
+    unsure.sheets[SHARED]['tabs']['Schéma'][4][5] = 'Non assigné, Alex, Maman, Papa'
+    unsure.user = ('marie@exemple.test', 'Marie')
+    mum = visitor(browser, errors, unsure, query=f'?invite={SHARED}#{DETAILS}')
+    mum.locator('#signin').click()
+    mum.evaluate(f"window.__pick = '{SHARED}'")
+    mum.locator('#accept').click()
+    expect(mum.locator('select[name="known"]')).to_have_value('')
+    expect(mum.locator('#identity')).to_be_disabled()
+    mum.locator('select[name="known"]').select_option('Maman')
+    mum.locator('#identity').click()
+    expect(mum.locator('#dialog .joined')).to_contain_text("C'est fait, Maman")
+
+    later = visitor(browser, errors, FakeGoogle(), query=f'?invite={SHARED}')
+    later.get_by_role('button', name='Plus tard').click()
+    expect(later.locator('#signin')).to_be_visible()
+    expect(later.locator('.progress')).to_have_count(0)
+
+    still = visitor(browser, errors, FakeGoogle(), query=f'?invite={SHARED}#{DETAILS}')
+    still.emulate_media(reduced_motion='reduce')                   # sans animation : les trois images côte à côte
+    expect(still.locator('h1')).to_be_visible()
+    assert animated(still) == 0
+    boxes = [still.locator('main .scene .frame').nth(i).bounding_box() for i in range(3)]
+    assert boxes[0]['x'] + boxes[0]['width'] <= boxes[1]['x'] + 1 and boxes[1]['x'] + boxes[1]['width'] <= boxes[2]['x'] + 1, boxes
+    shot(still, 'invite-sans-animation')
+
+    english_fake = FakeGoogle()
+    shared_board(english_fake)
+    english_fake.user = ('autre@exemple.test', 'Sam')
+    en = visitor(browser, errors, english_fake, lang='en-US', query=f'?invite={SHARED}#de=Alex')
+    expect(en.locator('h1')).to_have_text('Alex invited you!')
+    only_english(en, 'invitation')
+    en.locator('#signin').click()
+    en.locator('#accept').click()
+    expect(en.locator('.recover')).to_be_visible()
+    only_english(en, 'wrong account')
+    en.get_by_role('button', name='Need help?').click()
+    only_english(en, 'join help')
+    print('OK  invitation : accueil, étapes, mauvais compte, annulation, qui es-tu, « c\'est fait », déjà permis, anglais')
+
+def navigateur_integre(browser, errors):
+    query = f'?invite={SHARED}#{DETAILS}'
+    inside = visitor(browser, errors, FakeGoogle(), ua=MESSENGER, query=query)
+    expect(inside.locator('h1')).to_have_text('Ouvre ce lien dans Chrome')
+    expect(inside.locator('#signin')).to_have_count(0)        # Google refuserait ici
+    assert inside.url == URL + query, inside.url              # « Ouvrir dans le navigateur » doit garder le lien
+    assert animated(inside) > 0
+    plain_words(inside)
+    colors = "e => getComputedStyle(e).color"
+    link = inside.get_by_role('link', name='Ouvrir dans Chrome')
+    assert link.evaluate(colors) != inside.locator('h1').evaluate(colors), 'texte lisible sur le bouton plein'
+    href = link.get_attribute('href')
+    assert href.startswith('intent://app.considertaskdone.com/?invite=') and 'package=com.android.chrome' in href, href
+    inside.evaluate("navigator.clipboard.writeText = async (x) => { window.__copied = x; }; 0")
+    inside.get_by_role('button', name='Copier le lien').click()
+    expect(inside.locator('.welcome [role=status]')).to_contain_text('Lien copié')
+    assert inside.evaluate('window.__copied') == SITE + query
+    shot(inside, 'invite-messenger')
+    join_help(inside)
+    inside.get_by_role('button', name='Continuer ici quand même').click()
+    expect(inside.locator('#signin')).to_be_visible()
+
+    iphone = visitor(browser, errors, FakeGoogle(), ua=IPHONE_UA + ' Mobile/15E148 [FBAN/MessengerForiOS;FBAV/490.0]', query=query, dark=True)
+    expect(iphone.locator('h1')).to_have_text('Ouvre ce lien dans Safari')
+    expect(iphone.get_by_role('link')).to_have_count(0)
+    shot(iphone, 'invite-messenger-iphone-sombre')
+    safari = visitor(browser, errors, FakeGoogle(), ua=IPHONE_UA + ' Version/18.0 Mobile/15E148 Safari/604.1', query=query)
+    expect(safari.locator('#signin')).to_be_visible()
+    expect(safari.get_by_role('link', name="Ouvrir dans l'appli")).to_have_count(0)
+    print('OK  navigateur de Messenger : comment sortir (Android et iPhone), lien gardé et copiable')
 
 def offline(browser, errors):
     fake = FakeGoogle()
@@ -858,9 +1081,14 @@ def english(browser, errors):
     print('OK  anglais : interface, dictée, feuille anglaise, choix de la langue')
 
 # Fausse appli Android : ce que les modules natifs répondent, et ce qu'on leur a demandé.
-ANDROID = """window.__auth = []; window.__heard = [];
+ANDROID = """window.__auth = []; window.__heard = []; window.__picks = [];
 window.Capacitor = { isNativePlatform: () => true, Plugins: {
-  GoogleAuth: { signIn: async (o = {}) => { window.__auth.push(o); return { token: 'jeton' }; } },
+  GoogleAuth: { signIn: async (o = {}) => { window.__auth.push(o); return { token: 'jeton' }; },
+    pickSheet: async (o) => { window.__picks.push(o);
+      const ok = window.__pick && (await (await fetch(`https://www.googleapis.com/fake/grant?id=${window.__pick}`)).json()).ok;
+      return { id: ok ? window.__pick : '' }; } },
+  Invite: { getLink: async () => { const url = window.__link || ''; window.__link = ''; return { url }; },
+    share: async (data) => { window.__shared = data; } },
   Dictation: { listen: async (o) => { window.__heard.push(o); return { text: window.__said || '' }; } },
   LocalNotifications: { checkPermissions: async () => ({ display: 'granted' }), getPending: async () => ({ notifications: [] }),
     schedule: async () => {}, cancel: async () => {} } } };"""
@@ -883,7 +1111,7 @@ def frictions(browser, errors):
     add(page, 'deux', 'T-002')
     expect(page.locator('#signin')).to_have_count(0)          # aucune reconnexion à faire
     asked = page.evaluate('window.__auth')
-    assert asked == [{'silent': True, 'stale': 'jeton'}], asked
+    assert asked == [{'silent': True, 'stale': 'jeton', 'email': 'alex@exemple.test'}], asked
 
     fake.down = True                                          # sans réseau, jeton expiré
     page.evaluate(EXPIRE)
@@ -908,6 +1136,58 @@ def frictions(browser, errors):
     heard = page.evaluate('window.__heard')
     assert heard == [{'language': 'fr-CA', 'prompt': 'Parle maintenant…'}], heard
     print('OK  appli Android : connexion gardée, hors ligne, dictée du téléphone')
+
+def invitation_android(browser, errors):
+    fake = FakeGoogle()
+    shared_board(fake)
+    fake.user = ('marie@exemple.test', 'Marie')
+    link = f'{SITE}?invite={SHARED}#{DETAILS}'
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    page.add_init_script(ANDROID)                              # l'appli s'ouvre par le lien touché
+    page.add_init_script(f"if (!sessionStorage.getItem('pris')) {{ window.__link = '{link}'; sessionStorage.setItem('pris', '1'); }}")
+    page.reload()
+    expect(page.locator('h1')).to_have_text("Alex t'invite !")
+    expect(page.get_by_role('link', name="Ouvrir dans l'appli")).to_have_count(0)
+    page.locator('#signin').click()
+    expect(page.locator('h1')).to_have_text('Confirme le tableau')
+    page.get_by_role('button', name='Changer de compte Google').click()
+    expect(page.locator('h1')).to_have_text('Confirme le tableau')
+    assert page.evaluate('window.__auth')[-1] == {'choose': True}
+    page.locator('#accept').click()                            # fenêtre de Google fermée sans choisir
+    expect(page.locator('.recover')).to_contain_text('marie@exemple.test')
+    page.evaluate(f"window.__pick = '{SHARED}'")
+    page.locator('#accept').click()
+    assert page.evaluate('window.__picks')[-1] == {'fileId': SHARED, 'email': 'marie@exemple.test'}
+    page.locator('#dialog .joined').get_by_role('button', name='Voir les tâches').click()
+    expect(page.locator('#boardname')).to_have_text('Maison')
+
+    page.locator('#settings').click()                          # inviter depuis l'appli : partage du téléphone
+    page.get_by_role('button', name='👥 Membres').click()
+    page.get_by_role('button', name='Renvoyer le lien').click()
+    page.get_by_role('button', name="Envoyer l'invitation").click()
+    shared = page.evaluate('window.__shared')
+    assert shared['text'].endswith(f'{SITE}?invite={SHARED}#de=Marie&tableau=Maison'), shared
+    page.get_by_role('button', name='Terminé').click()
+
+    other = 'tableau-de-test-numero-2'                         # lien touché alors que l'appli est déjà ouverte
+    fake.sheets[other] = {**fake.sheets[SHARED], 'title': 'Chalet'}
+    page.evaluate(f"window.__link = '{SITE}?invite={other}#de=Sam'; window.__pick = '{other}'; dispatchEvent(new Event('invitation'))")
+    expect(page.locator('.welcome')).to_contain_text('Invitation de Sam')   # déjà connectée : droit à l'étape 2
+    expect(page.locator('#dialog')).to_be_hidden()
+    page.locator('#accept').click()
+    page.locator('#dialog .joined').get_by_role('button', name='Voir les tâches').click()
+    expect(page.locator('#boardname')).to_have_text('Chalet')
+
+    page.locator('#settings').click()                          # sans lien : la liste, et la fenêtre de Google au besoin
+    page.get_by_role('button', name='Changer de tableau').click()
+    fake.sheets['tableau-de-test-numero-3'] = {**fake.sheets[SHARED], 'title': 'Bureau'}
+    page.evaluate("window.__pick = 'tableau-de-test-numero-3'")
+    page.locator('#pick').click()
+    page.get_by_role('button', name='Chercher dans Google Drive').click()
+    expect(page.locator('#boardname')).to_have_text('Bureau')
+    assert page.evaluate('window.__picks')[-1] == {'email': 'marie@exemple.test'}
+    print('OK  appli Android : lien qui ouvre l\'invitation, confirmation dans l\'appli, envoi, autre compte')
 
 def confirmation(browser, errors):
     page = new_page(browser, errors)
@@ -1037,6 +1317,8 @@ with sync_playwright() as p:
     google(browser, errors)
     overdue_recurrence(browser, errors)
     partage(browser, errors)
+    invitation(browser, errors)
+    navigateur_integre(browser, errors)
     offline(browser, errors)
     gestures(browser, errors)
     toucher(browser, errors)
@@ -1049,6 +1331,7 @@ with sync_playwright() as p:
     barres_systeme(browser, errors)
     english(browser, errors)
     frictions(browser, errors)
+    invitation_android(browser, errors)
     confirmation(browser, errors)
     aide(browser, errors)
     grand_ecran(browser, errors)
