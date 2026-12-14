@@ -27,8 +27,8 @@ const nativeAuth = () => (globalThis.Capacitor?.isNativePlatform?.() ? globalThi
 export const canRenew = () => Boolean(nativeAuth());
 
 // Appli Android : un jeton neuf sans aucune fenêtre. L'ancien est retiré du cache d'Android.
-export async function renew(stale) {
-  const { token } = await nativeAuth().signIn({ silent: true, stale });
+export async function renew(stale, email) {
+  const { token } = await nativeAuth().signIn({ silent: true, stale, email });
   return { token, ...await identity(token) };
 }
 
@@ -42,9 +42,10 @@ export async function identity(token) {
 // À appeler avant le clic, sinon le navigateur bloque la fenêtre de connexion.
 export const preload = () => (nativeAuth() ? Promise.resolve() : script('https://accounts.google.com/gsi/client'));
 
-export async function signIn(clientId, { calendar = false } = {}) {
+// `choose` : laisser choisir un autre compte. `email` (appli) : revenir à celui de la session.
+export async function signIn(clientId, { calendar = false, choose = false, email } = {}) {
   if (nativeAuth()) {
-    const { token } = await nativeAuth().signIn();
+    const { token } = await nativeAuth().signIn({ ...(choose && { choose }), ...(email && { email }) });
     // Android ne dit pas quand le jeton expire : une heure chez Google, on garde une marge.
     return { token, expires: Date.now() + 55 * 60000, ...await identity(token), calendar: false };
   }
@@ -56,7 +57,7 @@ export async function signIn(clientId, { calendar = false } = {}) {
       callback: (r) => (r.error ? reject(new Error(r.error_description ?? r.error)) : resolve(r)),
       error_callback: () => reject(new Error(t('Connexion annulée ou fenêtre bloquée.'))),
     });
-    client.requestAccessToken();
+    client.requestAccessToken(choose ? { prompt: 'select_account' } : undefined);
   });
   if (!google.accounts.oauth2.hasGrantedAllScopes(response, FILE_SCOPE)) {
     throw new Error(t('Il faut cocher l\'accès aux fichiers Google Drive dans la fenêtre de connexion.'));
@@ -78,7 +79,12 @@ export async function listSheets(token) {
 }
 
 // `fileId` : le sélecteur ne montre que cette feuille (lien d'invitation).
-export async function pickSheet({ apiKey, appId }, token, { fileId } = {}) {
+// Appli Android : la fenêtre vient d'Android (le sélecteur web y refuse la connexion) ; `email` fixe le compte.
+export async function pickSheet({ apiKey, appId }, token, { fileId, email } = {}) {
+  if (nativeAuth()) {
+    const { id } = await nativeAuth().pickSheet({ ...(fileId && { fileId }), ...(email && { email }) });
+    return id ? { id } : null;
+  }
   await script('https://apis.google.com/js/api.js');
   await new Promise((resolve) => gapi.load('picker', resolve));
   return new Promise((resolve) => {

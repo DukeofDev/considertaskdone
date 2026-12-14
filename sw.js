@@ -20,6 +20,7 @@ const FILES = [
   './js/i18n.js',
   './js/interpret.js',
   './js/invite.js',
+  './js/join.js',
   './js/local.js',
   './js/members.js',
   './js/memory.js',

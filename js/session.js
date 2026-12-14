@@ -16,7 +16,7 @@ export function sessionKeeper({ get, set, renew = null, now = () => Date.now() }
     const before = get();
     let next;
     try {
-      next = await renew(before.token);
+      next = await renew(before.token, before.email);
     } catch (error) {
       // Autre chose qu'un accord à redonner : c'est passager, traité comme une coupure de réseau.
       if (error.code !== 'CONSENT') throw new TypeError(error.message);
