@@ -5,6 +5,7 @@ import { t, locale } from './i18n.js';
 
 const APP = 'considertaskdone';
 const MAX = 200; // Android plafonne les alarmes en attente : on garde les plus proches.
+const LATE = 3600000; // sans alarme exacte, Android peut sonner en retard : on ne retire pas un rappel encore attendu.
 
 // Identifiant entier sur 31 bits : même tâche, même heure, même texte → même alarme, rien à reprogrammer.
 function alarmId(text) {
@@ -52,12 +53,14 @@ async function allowed(plugin) {
 
 // Plusieurs tableaux : [{ board, me, tasks }]. Ne touche qu'à leurs alarmes à eux ; le plafond vaut pour l'ensemble.
 export async function syncSheetAlarms(plugin, sheets) {
-  const desired = sheets.flatMap(({ tasks, ...context }) => desiredAlarms(tasks, context))
+  const all = (late) => sheets.flatMap(({ tasks, now = new Date(), ...context }) =>
+    desiredAlarms(tasks, { ...context, now: new Date(now - late) }))
     .sort((a, b) => a.schedule.at.localeCompare(b.schedule.at))
     .slice(0, MAX);
+  const desired = all(0);
   const boards = new Set(sheets.map((s) => s.board));
   const pending = (await ours(plugin)).filter((n) => boards.has(n.extra.board));
-  const wanted = new Set(desired.map((n) => n.id));
+  const wanted = new Set([...desired, ...all(LATE)].map((n) => n.id));
   await cancel(plugin, pending.filter((n) => !wanted.has(n.id)));
   const have = new Set(pending.map((n) => n.id));
   const missing = desired.filter((n) => !have.has(n.id));

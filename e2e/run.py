@@ -1318,17 +1318,22 @@ def arriere_plan(browser, errors):
     def neutre():
         page.goto(URL + 'privacy.html')                        # même origine, sans l'appli : elle viderait la file elle-même
 
+    phone = {}                                                  # les rappels programmés sur ce faux téléphone
+
     def background(*actions, token=None, ago=0, **extra):
         at = int(datetime.now().timestamp() * 1000) - ago * 60000
         payload = [{'n': i + 1, 'board': 'feuille1', 'id': task, 'name': name, 'at': at} for i, (task, name) in enumerate(actions)]
         neutre()
-        page.evaluate('(v) => localStorage.setItem("__input", v)', json.dumps({'actions': payload, 'board': 'feuille1', 'token': token, **extra}))
+        pending = [{'id': n['id'], 'extra': n['extra']} for n in phone.values()]
+        page.evaluate('(v) => localStorage.setItem("__input", v)', json.dumps({'actions': payload, 'board': 'feuille1', 'token': token, 'alarms': pending, **extra}))
         page.goto(URL + 'widget.html')
         for _ in range(100):
             if page.evaluate('Boolean(window.__done)'): break
             page.wait_for_timeout(100)
         out = page.evaluate('window.__done')
         assert out and out['handled'] == [a['n'] for a in payload], out
+        for number in out['cancelAlarms']: phone.pop(number, None)
+        phone.update({n['id']: n for n in out['scheduleAlarms']})
         return out
 
     def run(*actions, expect_pending=0, **options):
@@ -1336,7 +1341,12 @@ def arriere_plan(browser, errors):
         assert out['pending'] == expect_pending, out
         return out, {i['id']: i for i in json.loads(out['state'])['items']}
 
+    ringing = lambda: sorted(n['extra']['taskId'] for n in phone.values())
     neutre()
+    out, _ = run()                                             # appli fermée : les rappels se programment quand même
+    assert ringing() == ['T-001', 'T-002'], out
+    out, _ = run()
+    assert out['scheduleAlarms'] == [] and out['cancelAlarms'] == [], out   # déjà là : rien en double
     out, items = run(('T-001', 'done'))                        # coché sur le widget : écrit dans la feuille
     assert row('T-001')[5] == 'Fait' and items['T-001']['done'] == today, (row('T-001'), items)
     assert len(out['cancelAlarms']) == 1 and out['notice'] == '', out      # son rappel ne sonnera pas
@@ -1366,8 +1376,12 @@ def arriere_plan(browser, errors):
     assert row('T-001')[5] == 'Fait', row('T-001')
 
     rows.append(['T-003', 'ajoutée par Sam', '', 'Alex', f'{today} 23:00', 'À faire'])
-    _, items = run()                                           # rafraîchi sans ouvrir l'appli
+    rows[-1].extend([''] * (23 - len(rows[-1])))
+    header = rows[0]
+    rows[-1][header.index('Rappel ?')] = 'Oui'
+    out, items = run()                                         # rafraîchi sans ouvrir l'appli
     assert items['T-003']['title'] == 'ajoutée par Sam', items
+    assert [n['title'] for n in out['scheduleAlarms']] == ['ajoutée par Sam'], out   # et son rappel est programmé
 
     rows.append(['T-004', 'libre', '', 'Non assigné', f'{today} 23:00', 'À faire'])
     _, items = run(('T-004', 'claim'))
@@ -1410,6 +1424,7 @@ def arriere_plan(browser, errors):
     page.evaluate("localStorage.removeItem('tp.session')")     # déconnecté entre-temps : rien n'est écrit
     out = background(('T-002', 'done'))
     assert row('T-002')[5] == 'À faire' and out['state'] is None and out['pending'] == 0, out
+    assert out['scheduleAlarms'] == [] and out['cancelAlarms'] == [], out
     print('OK  widget en arrière-plan : fait, annulé, reporté, pris, hors ligne puis envoyé, conflit, jeton refusé')
 
 # Faux module Android de l'essai et de l'achat : mêmes réponses que LicensePlugin.java, gardées d'un rechargement à l'autre.
@@ -1885,6 +1900,9 @@ def multi(browser, errors):
     expect(dark.locator('.sheetbar button')).to_have_text(['Tous', 'ConsiderTaskDone', 'ConsiderTaskDone 2'])
     dark.locator('.sheetbar button', has_text='Tous').click()
     shot(dark, 'multi-sombre')
+    dark.evaluate("localStorage.setItem('tp.lang', JSON.stringify('en'))")   # des tableaux, pas des personnes
+    dark.reload()
+    expect(dark.locator('.sheetbar button').first).to_have_text('All')
 
 ALARMS = """const pending = new Map(JSON.parse(localStorage.getItem('fauxAlarmes') || '[]'));
 const keep = () => localStorage.setItem('fauxAlarmes', JSON.stringify([...pending]));

@@ -787,7 +787,7 @@ function sheetBar() {
   if (!several()) return null;
   const chip = (id, ...content) => h('button', { type: 'button', 'data-sheet': id, 'aria-pressed': String(ui.sheet === id), onclick: () => filterOn(id) }, content);
   return h('nav', { className: 'sheetbar', 'aria-label': t('Filtrer par tableau') },
-    chip('', t('Tous')), all().map((s) => chip(s.id, swatch(colorFor(s.id)), h('span', {}, s.title))));
+    chip('', getLang() === 'en' ? 'All' : 'Tous'), all().map((s) => chip(s.id, swatch(colorFor(s.id)), h('span', {}, s.title))));
 }
 
 // Le redessin ne doit pas ramener la rangée au début ni laisser le filtre choisi hors champ.
