@@ -1868,6 +1868,9 @@ def multi(browser, errors):
     expect(page.locator('.sheetbar, .sheettag')).to_have_count(0)
     agenda_(lambda f: list(f) == [('feuille1', 'T-001')])
     assert len(rows(fake, 'feuille2')) == 1
+    dark.evaluate("localStorage.setItem('tp.lang', JSON.stringify('en'))")   # des tableaux, pas des personnes
+    dark.reload()
+    expect(dark.locator('.sheetbar button').first).to_have_text('All')
     print('OK  plusieurs tableaux : renommer, couleur, vue d\'ensemble, filtre, bonne feuille, agenda, hors ligne, lecture seule, retrait')
 
     dark = visitor(browser, errors, FakeGoogle(), dark=True)
