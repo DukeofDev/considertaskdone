@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDue, hourOptions, spokenTime } from '../js/dates.js';
 import { questions } from '../js/quick.js';
-import { interpret } from '../js/gemini.js';
+import { interpret } from '../js/interpret.js';
 import { BASE_CHOICES } from '../js/schema.js';
 
 const NOW = new Date(2026, 11, 12, 15, 0); // samedi 12 décembre 2026, 15 h
@@ -78,13 +78,7 @@ test('questions : « 1h avant » n\'est pas une heure floue', () => {
   assert.deepEqual(ask('rappelle-moi de sortir les bacs demain à 19h, 1h avant'), []);
 });
 
-test('avec Gemini : la question reste posée, avec sa date', async () => {
-  const fetch = async () => ({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"Tâche":"Souper","Échéance":"2026-12-18 08:00"}' }] } }] }) });
-  const r = await interpret('souper vendredi à 8h', { key: 'k', choices, now: NOW, fetch });
-  assert.deepEqual(r.questions, [{ field: 'Échéance', options: ['2026-12-18 08:00', '2026-12-18 20:00'] }]);
-});
-
-test('sans clé : la question accompagne les champs', async () => {
-  const r = await interpret('dentiste demain à 8h', { key: '', choices, now: NOW });
+test('la question accompagne les champs', async () => {
+  const r = await interpret('dentiste demain à 8h', { choices, now: NOW });
   assert.equal(r.questions.length, 1);
 });

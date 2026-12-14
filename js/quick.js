@@ -1,4 +1,4 @@
-// Analyse d'une dictée sur l'appareil, sans clé : date, priorité, récurrence, rappel, membres,
+// Analyse d'une dictée sur l'appareil : date, priorité, récurrence, rappel, membres,
 // type et catégorie, repérés par mots-clés. Prudente : au moindre doute, le texte reste dans le titre.
 import { parseDue, hourOptions } from './dates.js';
 import { UNASSIGNED } from './schema.js';

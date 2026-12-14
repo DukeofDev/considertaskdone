@@ -113,7 +113,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
     const text = title.value.trim();
     if (!text) return;
     status.textContent = t('Analyse en cours…');
-    const { fields, warning, source, questions = [] } = await analyze(text);
+    const { fields, warning, questions = [] } = await analyze(text);
     settled = '';
     for (const [name, value] of Object.entries(fields)) {
       if (name === 'Échéance') setDue(value);
@@ -127,7 +127,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
     }
     understood.replaceChildren(h('strong', {}, t('Voici ce que j\'ai compris')),
       ...Object.entries(fields).filter(([k]) => !questions.some((q) => q.field === k)).map(([k, v]) => h('span', { className: 'chip' }, t('{field} : {value}', { field: fieldName(k), value: label(k, v) }))));
-    status.textContent = [source === 'gemini' ? '' : warning, t('Vérifie, corrige au besoin, puis touche Ajouter.')].filter(Boolean).join(' ');
+    status.textContent = [warning, t('Vérifie, corrige au besoin, puis touche Ajouter.')].filter(Boolean).join(' ');
     ask(questions, aloud);
   };
 

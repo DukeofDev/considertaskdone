@@ -200,7 +200,7 @@ export function orderHours(am, pm, now) {
 }
 
 // Les deux échéances possibles quand la phrase ne dit pas si c'est le matin ou le soir, sinon null.
-// `knownDate` : la date déjà comprise ailleurs (Gemini), gardée si la phrase en dit une.
+// `knownDate` : la date déjà comprise ailleurs, gardée si la phrase en dit une.
 export function hourOptions(text, now = new Date(), lang = getLang(), knownDate = null) {
   const base = analyse(text, now, lang);
   if (!base.unsure) return null;

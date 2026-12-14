@@ -5,7 +5,7 @@ import { detectLang, getLang, setLang, t, label, fromLabel, fieldName, locale } 
 import EN from '../js/en.js';
 import { COLUMNS, BASE_CHOICES, rowToTask } from '../js/schema.js';
 import { parseDue } from '../js/dates.js';
-import { interpret } from '../js/gemini.js';
+import { interpret } from '../js/interpret.js';
 import { desiredEvents, MARKER } from '../js/mirror.js';
 import { desiredAlarms } from '../js/alarms.js';
 import { demoApi } from '../js/demo.js';
@@ -81,18 +81,9 @@ test('dates dictées en anglais', () => {
   assert.deepEqual(due('buy 2 tickets'), { due: '', title: 'buy 2 tickets' });
 });
 
-test('dictée en anglais : Gemini le sait, les valeurs de liste restent celles de la feuille', inEnglish(async () => {
-  let body;
-  const fetch = async (url, options) => {
-    body = JSON.parse(options.body);
-    return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"Tâche":"Buy milk","Priorité":"Haute"}' }] } }] }) };
-  };
-  const { fields } = await interpret('buy milk, urgent', { key: 'k', choices: BASE_CHOICES, now: NOW, fetch });
-  const prompt = body.contents[0].parts[0].text;
-  assert.match(prompt, /dictated in English/);
-  assert.match(prompt, /Haute/);
+test('dictée en anglais : analysée sur l\'appareil, valeurs de liste de la feuille', inEnglish(async () => {
+  const { fields, warning } = await interpret('buy milk, urgent', { choices: BASE_CHOICES, now: NOW });
   assert.equal(fields['Priorité'], 'Haute');
-  const { warning } = await interpret('buy milk', { choices: BASE_CHOICES, now: NOW });
   assert.equal(warning, 'Analyzed on your device: check the fields.');
 }));
 

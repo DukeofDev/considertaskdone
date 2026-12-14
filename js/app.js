@@ -8,7 +8,7 @@ import { createLocal, deviceDb, memoryDb } from './local.js';
 import { sheetsApi } from './sheets.js';
 import { demoApi, DEMO_ME } from './demo.js';
 import * as google_ from './google.js';
-import { interpret } from './gemini.js';
+import { interpret } from './interpret.js';
 import { syncMirror, calendarApi } from './mirror.js';
 import { syncAlarms, cancelAlarms } from './alarms.js';
 import * as views from './views.js';
@@ -59,6 +59,11 @@ const googleApi = () => sheetLanguage(sheetsApi(token, async (...args) => {
   return response;
 }));
 const userKey = (name) => `${name}.${demo ? 'demo' : session.email}`;
+
+// Les anciennes versions gardaient une clé Gemini dans le navigateur : elle est effacée.
+try {
+  for (const name of Object.keys(localStorage)) if (name.startsWith('tp.key.')) localStorage.removeItem(name);
+} catch { /* stockage indisponible : rien n'y est gardé */ }
 
 // ---------- Thème ----------
 function applyTheme() {
@@ -368,7 +373,7 @@ function act(action, task) {
 }
 
 function analyze(text) {
-  return interpret(text, { key: store.get(userKey('key'), ''), choices });
+  return interpret(text, { choices });
 }
 
 const members = () => choices['Assigné à'].filter((n) => n !== UNASSIGNED);
@@ -791,7 +796,6 @@ async function openBoard(id) {
 }
 
 function openSettings() {
-  const key = h('input', { type: 'password', value: store.get(userKey('key'), ''), placeholder: t('Colle ta clé ici'), autocomplete: 'off', id: 'key' });
   openDialog(h('div', {},
     h('h2', {}, t('Réglages')),
     h('label', {}, h('span', {}, 'Langue / Language'),
@@ -807,16 +811,7 @@ function openSettings() {
       h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); store.set(userKey('active'), null); showBoards(); } }, t('Changer de tableau')),
       h('button', { type: 'button', className: 'ghost', onclick: () => { closeDialog(); changeIdentity(); } }, t('Changer qui je suis')),
       h('button', { type: 'button', className: 'ghost', onclick: signOut }, t('Se déconnecter'))),
-    h('details', {}, h('summary', {}, t('Réglages avancés')),
-      h('p', { className: 'hint' }, t('Facultatif. Sans clé, l\'appli fonctionne : la dictée est analysée sur ton appareil. Avec ta clé Gemini gratuite, la détection est meilleure, et le texte dicté est envoyé à Google.')),
-      h('label', {}, h('span', {}, t('Clé Gemini (gratuite)')), key),
-      h('p', { className: 'hint' }, t('Gardée dans ce navigateur seulement.'), ' ',
-        h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener noreferrer' }, t('Obtenir une clé')))),
-    h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', id: 'savekey', onclick: () => {
-      store.set(userKey('key'), key.value.trim() || null);
-      closeDialog();
-      toast(t('Réglages enregistrés'));
-    } }, t('Enregistrer')))));
+    h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: closeDialog }, t('Fermer')))));
 }
 
 // Sans réseau, le nom d'avant est remis : le tableau doit rester lisible.

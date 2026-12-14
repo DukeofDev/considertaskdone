@@ -21,7 +21,6 @@ Use Chrome or Samsung Internet. There is nothing to install and no Google projec
    - **Create my board** creates a ready-to-use sheet called "ConsiderTaskDone" in your Google Drive.
    - **Choose a sheet** opens a sheet you already have, or one that was shared with you.
 3. Tap **+**, then the 🎤 microphone, and say what needs doing. Check the result and tap **Add**. Nothing is saved before that.
-4. Optional: add your own free Gemini key in ⚙️ → **Advanced settings** for better understanding of dictated sentences. Get one at https://aistudio.google.com/apikey.
 
 Tip: in Chrome's ⋮ menu, "Add to Home screen" creates an icon.
 
@@ -51,7 +50,7 @@ You have 5 seconds to undo a gesture. A deleted task stays in the sheet, marked 
 - Access is exactly what Google sharing allows. Anyone with access to the sheet sees every task in it.
 - The app only reaches the files it creates or that you pick (`drive.file`), not the rest of your Drive.
 - There is no server: your phone talks directly to Google.
-- With a Gemini key, each analysis sends your sentence, the date and the member names to Gemini. On the free tier, Google may use that text to improve its products. Without a key, the sentence is analysed on your device (date, time, priority, repeat, reminder, people, category by keywords).
+- Dictated sentences are analysed on your device (date, time, priority, repeat, reminder, people, category by keywords); they are not sent to any analysis service. Speech recognition itself is done by your browser or phone.
 
 ### Offline and reminders
 
@@ -73,7 +72,7 @@ npm test            # logic (Node 20+)
 python3 e2e/run.py  # browser, with a fake Google (Playwright)
 ```
 
-To run your own copy, create a Google Cloud project with the Sheets, Drive and Picker APIs, a web OAuth client for your address, and an API key restricted to the Picker (allowed sites: your address and `https://docs.google.com/*`). Put the client ID, key and project number in [`js/config.js`](js/config.js). These values are public by design. **Never put a Gemini key there.**
+To run your own copy, create a Google Cloud project with the Sheets, Drive and Picker APIs, a web OAuth client for your address, and an API key restricted to the Picker (allowed sites: your address and `https://docs.google.com/*`). Put the client ID, key and project number in [`js/config.js`](js/config.js). These values are public by design. **Never put a secret key there.**
 
 The sheet has a `Tâches` tab (21 columns, task IDs like `T-001` never reused, dates as `YYYY-MM-DD HH:MM` text) and a `Schéma` tab that feeds the drop-down lists. Columns V and W hold signatures and column X links recurring tasks, only if those columns are free.
 
@@ -96,7 +95,6 @@ Utilise Chrome ou Samsung Internet. Il n'y a rien à installer et aucun projet G
    - **Créer mon tableau** crée dans ton Google Drive une feuille « ConsiderTaskDone » prête à utiliser.
    - **Choisir une feuille** ouvre une feuille que tu as déjà, ou qu'on t'a partagée.
 3. Touche **+**, puis le micro 🎤, et dis ce qu'il faut faire. Vérifie le résultat et touche **Ajouter**. Rien n'est enregistré avant.
-4. Facultatif : ajoute ta propre clé Gemini gratuite dans ⚙️ → **Réglages avancés** pour que tes dictées soient mieux comprises. Obtiens-la sur https://aistudio.google.com/apikey.
 
 L'application est offerte en français et en anglais. Elle suit la langue de ton téléphone ; tu peux la changer à l'accueil ou dans ⚙️.
 
@@ -128,7 +126,7 @@ Tu as 5 secondes pour annuler un geste. Une tâche supprimée reste dans la feui
 - L'accès est exactement celui du partage Google. Toute personne qui a accès à la feuille voit toutes ses tâches.
 - L'application n'atteint que les fichiers qu'elle crée ou que tu choisis (`drive.file`), pas le reste de ton Drive.
 - Il n'y a pas de serveur : ton téléphone parle directement à Google.
-- Avec une clé Gemini, chaque analyse envoie ta phrase, la date et les noms des membres à Gemini. Avec le forfait gratuit, Google peut utiliser ce texte pour améliorer ses produits. Sans clé, la phrase est analysée sur ton appareil (date, heure, priorité, récurrence, rappel, personnes, catégorie par mots-clés).
+- Les phrases dictées sont analysées sur ton appareil (date, heure, priorité, récurrence, rappel, personnes, catégorie par mots-clés) ; elles ne sont envoyées à aucun service d'analyse. La reconnaissance de la voix, elle, est faite par ton navigateur ou ton téléphone.
 
 ### Sans réseau et rappels
 
@@ -150,6 +148,6 @@ npm test            # logique (Node 20+)
 python3 e2e/run.py  # navigateur, avec un Google simulé (Playwright)
 ```
 
-Pour héberger ta propre copie, crée un projet Google Cloud avec les API Sheets, Drive et Picker, un client OAuth Web pour ton adresse et une clé API limitée au Picker (sites permis : ton adresse et `https://docs.google.com/*`). Mets l'ID client, la clé et le numéro de projet dans [`js/config.js`](js/config.js). Ces valeurs sont faites pour être visibles. **N'y mets jamais de clé Gemini.**
+Pour héberger ta propre copie, crée un projet Google Cloud avec les API Sheets, Drive et Picker, un client OAuth Web pour ton adresse et une clé API limitée au Picker (sites permis : ton adresse et `https://docs.google.com/*`). Mets l'ID client, la clé et le numéro de projet dans [`js/config.js`](js/config.js). Ces valeurs sont faites pour être visibles. **N'y mets jamais de clé secrète.**
 
 La feuille a un onglet `Tâches` (21 colonnes, IDs comme `T-001` jamais réutilisés, dates en texte `AAAA-MM-JJ HH:MM`) et un onglet `Schéma` qui alimente les listes. Les colonnes V et W servent aux signatures et X à la récurrence, seulement si elles sont libres.

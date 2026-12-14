@@ -303,21 +303,25 @@ def google(browser, errors):
     opened(alex)
     assert alex.evaluate('window.__scope').split() == ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/drive.file']
 
+    alex.evaluate("localStorage.setItem('tp.key.alex@exemple.test', JSON.stringify('ancienne-cle'))")
+    alex.reload()                                              # une clé d'avant est effacée au démarrage
+    opened(alex)
+    assert alex.evaluate("localStorage.getItem('tp.key.alex@exemple.test')") is None
     alex.locator('#settings').click()
-    expect(alex.locator('#key')).to_be_hidden()                # la clé est rangée dans les réglages avancés
-    alex.get_by_text('Réglages avancés').click()
-    alex.locator('#key').fill('ma-cle-gemini')
-    alex.locator('#savekey').click()
+    expect(alex.locator('#dialog')).to_contain_text('Réglages')
+    expect(alex.locator('#key')).to_have_count(0)              # plus de clé à fournir
+    expect(alex.locator('#dialog')).not_to_contain_text('Gemini')
+    alex.locator('#dialog').get_by_role('button', name='Fermer').click()
     alex.locator('#add').click()
-    alex.locator('input[name="Tâche"]').fill('il faut du lait demain')
+    alex.locator('input[name="Tâche"]').fill('acheter du lait demain')
     alex.get_by_role('button', name='Analyser le message').click()
-    expect(alex.locator('input[name="Tâche"]')).to_have_value('Acheter du lait')
+    expect(alex.locator('input[name="Tâche"]')).to_have_value('acheter du lait')
     alex.get_by_role('button', name='Ajouter', exact=True).click()
     expect(alex.locator('#toast')).to_contain_text('T-001')
     alex.locator('#dialog button', has_text='Plus tard').click()      # première tâche datée : rappels proposés
     tasks = fake.sheets['feuille1']['tabs']['Tâches']
     assert tasks[1][0] == 'T-001' and tasks[1][9] == 'Alex' and tasks[1][21] == 'alex@exemple.test', tasks[1]
-    assert fake.gemini_calls == ['ma-cle-gemini']
+    assert fake.gemini_calls == []                             # rien n'est envoyé à Gemini
     add(alex, '<img src=x onerror="window.__pwn=1">', 'T-002')
     expect(alex.locator('.title', has_text='<img')).to_have_count(1)
     assert alex.evaluate('window.__pwn') is None
@@ -375,7 +379,7 @@ def google(browser, errors):
     sam.locator('#pick').click()
     expect(sam.locator('#toast')).to_contain_text('bonnes colonnes')
     assert fake.sheets['autre']['tabs']['Tâches'] == [['Nom', 'Prix']]
-    print('OK  Google simulé : connexion, création, Gemini, partage, signature, lecture seule, mauvaise feuille, texte non exécuté')
+    print('OK  Google simulé : connexion, création, dictée locale, partage, signature, lecture seule, mauvaise feuille, texte non exécuté')
 
 def partage(browser, errors):
     fake = FakeGoogle()
