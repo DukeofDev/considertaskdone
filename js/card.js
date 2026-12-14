@@ -33,17 +33,18 @@ export function card(task, { me, late, readOnly, onAction, onDetail }) {
     h('span', {}, gesture(actions.right)), h('span', {}, gesture(actions.left)));
   const el = h('article', { className: `card${late ? ' late' : ''}${done ? ' done' : ''}${task.pending ? ' pending' : ''}`, 'data-id': task['ID'] }, behind, front);
 
-  let start = null, dx = 0, timer;
+  let start = null, dx = 0, moved = false, timer;
   const reset = () => { clearTimeout(timer); start = null; dx = 0; front.style.transform = ''; front.style.filter = ''; el.removeAttribute('data-swipe'); };
   front.addEventListener('pointerdown', (e) => {
     if (e.target === check || e.button > 0) return;
     start = { x: e.clientX, y: e.clientY };
+    moved = false;
     timer = setTimeout(() => { reset(); onDetail(task); }, 500);
   });
   front.addEventListener('pointermove', (e) => {
     if (!start) return;
     const x = e.clientX - start.x, y = e.clientY - start.y;
-    if (Math.abs(x) > 8 || Math.abs(y) > 8) clearTimeout(timer);
+    if (Math.abs(x) > 8 || Math.abs(y) > 8) { moved = true; clearTimeout(timer); }
     if (Math.abs(x) <= Math.abs(y)) return;
     dx = (x < 0 ? actions.left : actions.right) ? x : 0;
     if (dx) {
@@ -55,8 +56,11 @@ export function card(task, { me, late, readOnly, onAction, onDetail }) {
   });
   front.addEventListener('pointerup', () => {
     const action = Math.abs(dx) > 90 ? (dx < 0 ? actions.left : actions.right) : null;
+    // Toucher court (ni glissé, ni long) : fait, comme la case. Une tâche faite ne se rouvre qu'avec la case.
+    const tapped = start && !moved && !done;
     reset();
     if (action) onAction(action, task);
+    else if (tapped && !check.disabled) check.click();
   });
   front.addEventListener('pointercancel', reset);
   front.addEventListener('contextmenu', (e) => e.preventDefault());

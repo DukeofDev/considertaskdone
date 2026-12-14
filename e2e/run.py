@@ -531,6 +531,38 @@ def gestures(browser, errors):
     assert tasks[1][5] == 'Fait', tasks[1]
     print('OK  gestes : une synchronisation ne coupe pas un glissement')
 
+def toucher(browser, errors):
+    page = new_page(browser, errors)
+    page.goto(URL + '?demo')
+    mine = lambda name: card(page, 'mine', name)
+    tap = lambda loc: loc.locator('.title').first.click()
+
+    faite = page.locator('.card.done', has_text='Glisse-moi').first
+    tap(mine('Glisse-moi'))                                    # toucher court : fait
+    expect(mine('Glisse-moi').locator('.check:not(:checked)')).to_have_count(0)
+    expect(faite).to_be_visible()
+    tap(faite)                      # déjà faite : la toucher ne la rouvre pas
+    page.wait_for_timeout(700)
+    expect(faite).to_be_visible()
+    page.locator('#toast button').click()                      # Annuler
+    expect(mine('Glisse-moi')).to_have_count(1)
+
+    bacs = card(page, 'unassigned', 'bacs').locator('.front')
+    bacs.evaluate("el => el.scrollIntoView({block: 'center'})")
+    box = bacs.bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+    page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x + 40, y, steps=4); page.mouse.up()   # glissement abandonné
+    page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x, y + 30, steps=4); page.mouse.up()   # défilement
+    page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x + 30, y, steps=3); page.mouse.move(x, y, steps=3); page.mouse.up()   # aller-retour
+    page.wait_for_timeout(700)
+    expect(card(page, 'unassigned', 'bacs')).to_have_count(1)
+
+    page.mouse.move(x, y); page.mouse.down(); page.wait_for_timeout(700); page.mouse.up()   # appui long : les détails
+    expect(page.locator('#dialog .detail h2')).to_contain_text('bacs')
+    page.locator('#dialog').evaluate('d => d.close()')
+    expect(card(page, 'unassigned', 'bacs')).to_have_count(1)
+    print('OK  toucher court : coche la tâche ; glissements, défilement et appui long inchangés')
+
 def installed(browser, errors):
     page = new_page(browser, errors, workers='allow')
     page.goto(URL + '?demo')
@@ -1007,6 +1039,7 @@ with sync_playwright() as p:
     partage(browser, errors)
     offline(browser, errors)
     gestures(browser, errors)
+    toucher(browser, errors)
     installed(browser, errors)
     agenda(browser, errors)
     micro(browser, errors)

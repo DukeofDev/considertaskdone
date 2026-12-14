@@ -13,6 +13,7 @@ export function helpPanel({ onClose }) {
     h('h2', {}, t('Aide')),
     section(t('Premiers pas'),
       t('Touche + pour ajouter une tâche.'),
+      t('Un toucher court sur une tâche : c\'est fait.'),
       t('Tes tâches : glisse vers la gauche quand c\'est fait, vers la droite pour remettre à demain.'),
       t('Tâche sans personne : glisse vers la gauche pour t\'en occuper, vers la droite pour la supprimer.'),
       t('Appui long sur une tâche : tous les détails.')),

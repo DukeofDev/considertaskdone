@@ -14,7 +14,7 @@ const GUIDES = {
   gestes: () => ({
     subject: t('gestes'), title: t('Glisser tes tâches'),
     scene: swipe(t('Appeler le garage'), t('✓ Fait'), t('Demain →')),
-    lines: [t('Glisse vers la gauche : c\'est fait.'), t('Glisse vers la droite : remis à demain.'), t('Appui long sur une tâche : tous les détails.')],
+    lines: [t('Un toucher court sur une tâche : c\'est fait.'), t('Glisse vers la gauche : c\'est fait.'), t('Glisse vers la droite : remis à demain.'), t('Appui long sur une tâche : tous les détails.')],
   }),
   libres: () => ({
     subject: t('non assigné'), title: t('Tâches sans personne'),
