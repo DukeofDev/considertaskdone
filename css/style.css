@@ -118,7 +118,7 @@ input[type=checkbox] { flex: none; width: 1.375rem; height: 1.375rem; accent-col
 
 /* Filtres de « Toutes » : une seule zone ; « Terminées » passe à la ligne sur un écran étroit. */
 .filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s3); margin-top: var(--s1); }
-.filters label { flex: 1 1 6.5rem; }
+.filters label { flex: 1 1 8.5rem; }
 .filters label > span { display: flex; align-items: center; gap: var(--s2); }
 .filters label .i { width: 1.125rem; height: 1.125rem; color: var(--accent); }
 .filters select { min-height: var(--touch); padding-left: var(--s3); padding-right: var(--s2); font-weight: 600; }
