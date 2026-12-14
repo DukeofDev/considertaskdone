@@ -1,216 +1,147 @@
 # ConsiderTaskDone
 
-Une liste de tâches et de rendez-vous pour le téléphone. Tes tâches restent dans **ta** feuille Google Sheets. Tu partages la feuille avec quelqu'un, et cette personne a la même liste.
+[English](#english) · [Français](#français)
 
-**Page :** https://dukeofdev.github.io/taches-partagees/
-**Pour essayer sans rien installer :** https://dukeofdev.github.io/taches-partagees/?demo (données inventées, rien n'est enregistré)
+## English
 
-## Par où commencer
+A to-do and appointment list for your phone. Your tasks stay in **your own** Google Sheet. Share the sheet with someone and they get the same list.
 
-| Tu es… | Fais les parties |
-| --- | --- |
-| La personne qui installe l'outil (une seule fois pour tout le monde) | A, puis B |
-| Une personne qui l'utilise | B |
+The app is available in English and French. It follows your phone's language; you can change it on the welcome screen or in ⚙️.
 
----
+- **App:** https://app.considertaskdone.com/
+- **Demo, nothing to set up:** https://app.considertaskdone.com/?demo (made-up data, nothing is saved)
+- **Privacy policy:** https://app.considertaskdone.com/privacy.html
 
-## A. Installation (une seule fois, environ 15 minutes, sur un ordinateur)
+### Getting started
 
-**D'abord, mettre la page en ligne** (si ce n'est pas déjà fait) : dans le dépôt GitHub, **Settings** → **Pages** → **Deploy from a branch** → `main` et `/ (root)` → **Save**.
+Use Chrome or Samsung Internet. There is nothing to install and no Google project to create.
 
-Ensuite, l'outil doit se présenter à Google. On crée pour ça un « projet » gratuit. Aucune carte de crédit n'est nécessaire. Les menus de Google changent parfois de nom : garde les mots entre guillemets comme repères.
+1. Open the app, tap **Sign in with Google** and pick your account. If Google shows a checkbox for Drive file access, tick it.
+2. Pick a board:
+   - **Create my board** creates a ready-to-use sheet called "ConsiderTaskDone" in your Google Drive.
+   - **Choose a sheet** opens a sheet you already have, or one that was shared with you.
+3. Tap **+**, then the 🎤 microphone, and say what needs doing. Check the result and tap **Add**. Nothing is saved before that.
+4. Optional: add your own free Gemini key in ⚙️ → **Advanced settings** for better understanding of dictated sentences. Get one at https://aistudio.google.com/apikey.
 
-### 1. Créer le projet
+Tip: in Chrome's ⋮ menu, "Add to Home screen" creates an icon.
 
-1. Ouvre https://console.cloud.google.com/projectcreate
-2. Nom du projet : `Taches partagees`. Clique sur **Créer**.
-3. Vérifie que ce projet est bien choisi en haut de la page pour la suite.
-4. Sur la page d'accueil du projet, note le **Numéro du projet** (des chiffres seulement).
+### Gestures
 
-### 2. Activer trois services
+| On… | Gesture | Result |
+| --- | --- | --- |
+| Your task | Swipe left, or check it | Done 🎉 |
+| Your task | Swipe right | Postponed to tomorrow |
+| An unassigned task | Swipe left | You take it |
+| An unassigned task | Swipe right | Deleted |
+| Any task | Long press | All details, and editing |
+| The page | Pull down, or ↻ | Refresh |
 
-Ouvre chaque lien et clique sur **Activer** :
+You have 5 seconds to undo a gesture. A deleted task stays in the sheet, marked as cancelled. The 🎨 button changes the colours.
 
-1. Google Sheets API : https://console.cloud.google.com/apis/library/sheets.googleapis.com
-2. Google Drive API : https://console.cloud.google.com/apis/library/drive.googleapis.com
-3. Google Picker API (la fenêtre pour choisir une feuille) : https://console.cloud.google.com/apis/library/picker.googleapis.com
+### Members and recurring tasks
 
-### 3. Préparer l'écran de connexion
+- ⚙️ → **Members**: add, rename or remove the people you can assign tasks to. Everyone sharing the sheet sees the same list. Add someone's Google email to share the sheet with them at the same time.
+- A recurring task (daily, weekly, every 2 weeks, monthly, yearly) comes back when you check it off, or when its due date has passed. It needs a date.
+- There is no server, so the next occurrence is created when someone opens or refreshes the app.
 
-1. Ouvre https://console.cloud.google.com/auth/overview et clique sur **Commencer**.
-2. Nom de l'application : `ConsiderTaskDone`. Adresse d'assistance : la tienne.
-3. Public (« Audience ») : **Externe**.
-4. Coordonnées : ton courriel. Accepte les conditions, puis **Créer**.
-5. Dans le menu **Audience**, clique sur **Publier l'application** et confirme.
+### Sharing and privacy
 
-> Si tu laisses l'application « En cours de test », seules les adresses ajoutées à la main pourront se connecter.
-> L'outil ne demande que l'accès aux feuilles qu'il crée ou que tu choisis. Il ne voit pas le reste de ton Drive.
+- Share from ⚙️ → **Members** with the person's Google email: Google sends them an invitation link. They open it, sign in with that account and pick the shared sheet once.
+- Or share from Google Sheets (⚙️ → **Open the Google Sheet**); they then use **Choose a sheet** → **Shared with me**.
+- Access is exactly what Google sharing allows. Anyone with access to the sheet sees every task in it.
+- The app only reaches the files it creates or that you pick (`drive.file`), not the rest of your Drive.
+- There is no server: your phone talks directly to Google.
+- With a Gemini key, each analysis sends your sentence, the date and the member names to Gemini. On the free tier, Google may use that text to improve its products. Without a key, the sentence is analysed on your device (date, time, priority, repeat, reminder, people, category by keywords).
 
-### 4. Créer l'« ID client OAuth »
+### Offline and reminders
 
-1. Ouvre https://console.cloud.google.com/auth/clients et clique sur **Créer un client**.
-2. Type d'application : **Application Web**.
-3. Sous **Origines JavaScript autorisées**, ajoute exactement : `https://dukeofdev.github.io` (sans barre à la fin).
-4. Clique sur **Créer**, puis copie l'**ID client** (il finit par `.apps.googleusercontent.com`). Le « code secret » n'est pas utilisé.
+- The app keeps a copy on your device: it opens without a network and sends your changes when the connection returns.
+- Optional: ⚙️ → **Calendar reminders** copies your dated tasks to a separate "ConsiderTaskDone" calendar in Google Calendar, so your phone can remind you. It asks for calendar permissions only when you turn it on.
 
-### 5. Créer la « clé API »
+### Current limits
 
-1. Ouvre https://console.cloud.google.com/apis/credentials
-2. **Créer des identifiants** → **Clé API**.
-3. Restriction d'application : **Sites Web**. Ajoute **les deux** lignes :
-   - `https://dukeofdev.github.io/*`
-   - `https://docs.google.com/*` (sans elle, Google dit que la clé est invalide)
-4. Restriction d'API : **Restreindre la clé** → coche seulement **Google Picker API**.
-5. Enregistre et copie la clé (elle commence par `AIza`).
+- The web page itself sends no notifications; use calendar reminders.
+- The Google sign-in lasts about an hour. Then tap **Sign in again**; changes made meanwhile are kept and sent.
+- The Android version, with its own reminders, is still being tested and is not on the Play Store yet.
 
-### 6. Coller les trois valeurs dans l'outil
+### Development
 
-1. Sur GitHub, ouvre le fichier [`js/config.js`](js/config.js) et clique sur le crayon ✏️.
-2. Colle les trois valeurs entre les apostrophes :
+A static page with no build step, published with GitHub Pages.
 
-```js
-export default {
-  clientId: 'ton-id-client.apps.googleusercontent.com',
-  apiKey: 'AIza…',
-  appId: '123456789012',
-};
+```sh
+npm test            # logic (Node 20+)
+python3 e2e/run.py  # browser, with a fake Google (Playwright)
 ```
 
-3. Clique sur **Commit changes**. Attends 2 minutes, puis recharge la page.
+To run your own copy, create a Google Cloud project with the Sheets, Drive and Picker APIs, a web OAuth client for your address, and an API key restricted to the Picker (allowed sites: your address and `https://docs.google.com/*`). Put the client ID, key and project number in [`js/config.js`](js/config.js). These values are public by design. **Never put a Gemini key there.**
 
-Ces trois valeurs sont faites pour être visibles : ce ne sont pas des mots de passe. **Ne mets jamais ta clé Gemini dans ce fichier.**
+The sheet has a `Tâches` tab (21 columns, task IDs like `T-001` never reused, dates as `YYYY-MM-DD HH:MM` text) and a `Schéma` tab that feeds the drop-down lists. Columns V and W hold signatures and column X links recurring tasks, only if those columns are free.
 
 ---
 
-## B. Utiliser l'outil (chaque personne, sur son téléphone)
+## Français
 
-Utilise **Chrome** (ou Samsung Internet).
+Une liste de tâches et de rendez-vous pour le téléphone. Tes tâches restent dans **ta** feuille Google Sheets. Tu partages la feuille avec quelqu'un, et cette personne a la même liste.
 
-### 1. Ouvrir la page et se connecter
+- **Application :** https://app.considertaskdone.com/
+- **Démo, sans rien installer :** https://app.considertaskdone.com/?demo (données inventées, rien n'est enregistré)
+- **Politique de confidentialité :** https://app.considertaskdone.com/privacy.html
 
-1. Ouvre https://dukeofdev.github.io/taches-partagees/
-2. Touche **Se connecter avec Google** et choisis ton compte.
-3. Si Google montre une case pour l'accès aux fichiers Drive, **coche-la**.
+### Pour commencer
+
+Utilise Chrome ou Samsung Internet. Il n'y a rien à installer et aucun projet Google à créer.
+
+1. Ouvre l'application, touche **Se connecter avec Google** et choisis ton compte. Si Google montre une case pour l'accès aux fichiers Drive, coche-la.
+2. Choisis un tableau :
+   - **Créer mon tableau** crée dans ton Google Drive une feuille « ConsiderTaskDone » prête à utiliser.
+   - **Choisir une feuille** ouvre une feuille que tu as déjà, ou qu'on t'a partagée.
+3. Touche **+**, puis le micro 🎤, et dis ce qu'il faut faire. Vérifie le résultat et touche **Ajouter**. Rien n'est enregistré avant.
+4. Facultatif : ajoute ta propre clé Gemini gratuite dans ⚙️ → **Réglages avancés** pour que tes dictées soient mieux comprises. Obtiens-la sur https://aistudio.google.com/apikey.
+
+L'application est offerte en français et en anglais. Elle suit la langue de ton téléphone ; tu peux la changer à l'accueil ou dans ⚙️.
 
 Astuce : dans le menu ⋮ de Chrome, « Ajouter à l'écran d'accueil » crée une icône.
 
-### 2. Choisir ton tableau
-
-Fais **un** de ces trois choix :
-
-- **Tu commences à zéro :** touche **Créer mon tableau**. Une feuille « ConsiderTaskDone » apparaît dans ton Google Drive, déjà prête.
-- **Tu as déjà une feuille au bon format :** touche **Choisir une feuille**, onglet **Mes feuilles**.
-- **Quelqu'un t'a partagé sa feuille :** touche **Choisir une feuille**, onglet **Partagées avec moi**.
-
-L'outil demande parfois « qui es-tu ? » dans la feuille. Choisis ton nom, ou « Autre nom » et écris ton prénom.
-
-### 3. Ajouter ta clé Gemini (gratuite)
-
-La clé sert à comprendre tes dictées : qui, quand, où, priorité… À chaque analyse, la phrase, la date et les noms des membres du tableau sont envoyés à Gemini.
-
-1. Ouvre https://aistudio.google.com/apikey et connecte-toi.
-2. Touche **Create API key** (Créer une clé), puis copie la clé.
-3. Dans l'outil, touche ⚙️, colle la clé sous **Clé Gemini**, puis **Enregistrer**.
-
-La clé reste dans ton navigateur. Chaque personne met la sienne, sur chaque appareil. Ne la partage pas.
-
-> **À savoir :** avec le forfait gratuit, Google peut utiliser le texte envoyé à Gemini pour améliorer ses produits. Évite de dicter des détails très personnels, ou n'ajoute pas de clé. Sans clé, l'outil comprend seulement le titre et la date.
-
-### 4. Dicter ta première tâche
-
-1. Touche le gros **+**.
-2. Touche le micro 🎤 et autorise-le.
-3. Dis par exemple :
-
-   > « Appeler le dentiste demain à 10 heures, priorité haute, catégorie santé, rappelle-moi un jour avant. »
-
-4. Regarde **Voici ce que j'ai compris** et corrige au besoin.
-5. Touche **Ajouter**. Rien n'est enregistré tant que tu n'as pas touché ce bouton.
-
-Tu peux aussi écrire la phrase et toucher **Analyser le message**.
-
----
-
-## Les gestes
+### Les gestes
 
 | Sur… | Geste | Résultat |
 | --- | --- | --- |
-| Ta tâche | Glisser à gauche, ou cocher | Fait 🎉 (si elle est récurrente, la suivante est créée) |
+| Ta tâche | Glisser à gauche, ou cocher | Fait 🎉 |
 | Ta tâche | Glisser à droite | Reportée à demain |
 | Une tâche non assignée | Glisser à gauche | Je m'en occupe |
 | Une tâche non assignée | Glisser à droite | Supprimée |
-| N'importe quelle tâche | Appui long | Tous les détails, et **Modifier** |
+| N'importe quelle tâche | Appui long | Tous les détails, et modification |
 | La page | Tirer vers le bas, ou ↻ | Actualiser |
 
-Après un geste, tu as 5 secondes pour toucher **Annuler**. Une tâche « supprimée » reste dans la feuille avec le statut « Annulé ».
+Tu as 5 secondes pour annuler un geste. Une tâche supprimée reste dans la feuille avec le statut « Annulé ». Le bouton 🎨 change les couleurs.
 
-Le bouton 🎨 change les couleurs.
+### Membres et tâches qui reviennent
 
-Une tâche cochée aujourd'hui reste visible sur l'accueil, sous **Faites aujourd'hui** ; décoche-la pour la remettre à faire.
+- ⚙️ → **Membres** : ajoute, renomme ou retire les personnes à qui assigner des tâches. Tous ceux qui partagent la feuille voient la même liste. Ajoute le courriel Google d'une personne pour lui partager la feuille en même temps.
+- Une tâche récurrente (quotidienne, hebdomadaire, aux 2 semaines, mensuelle, annuelle) revient quand tu la coches, ou quand son échéance est passée. Il lui faut une date.
+- Il n'y a pas de serveur : la suivante se crée quand quelqu'un ouvre ou actualise l'application.
 
-## Les membres
+### Partage et vie privée
 
-⚙️ → **👥 Membres** (ou le lien sous **Assigné à**) : ajoute, renomme ou supprime les personnes à qui assigner des tâches.
-
-- La liste est gardée dans la feuille (onglet `Schéma`, ligne « Assigné à ») : tous ceux qui la partagent voient la même.
-- Un nouveau tableau ne contient que toi.
-- Renommer quelqu'un renomme aussi ses tâches. Le supprimer ne les efface pas.
-
-## Les tâches qui reviennent
-
-Dans **Plus de détails**, mets **Récurrente ?** à « Oui » et choisis une **Fréquence** (quotidienne, hebdomadaire, aux 2 semaines, mensuelle, annuelle). Il faut aussi une date.
-
-- La suivante apparaît quand tu coches la tâche, **ou** quand son échéance est passée, même si tu ne l'as pas cochée. La date part de l'échéance prévue : une tâche du lundi 9 h revient le lundi suivant à 9 h.
-- Une tâche non cochée reste dans **En retard**. Tu peux la cocher ou la supprimer : la suivante reste.
-- L'outil n'a pas de serveur : la suivante se crée quand quelqu'un ouvre la page (ou l'actualise). Après plusieurs semaines sans l'ouvrir, une seule tâche à venir est créée, pas toutes celles manquées.
-- **Pour arrêter la série :** supprime la prochaine (celle à venir), ou mets-y **Récurrente ?** à « Non ».
-- **Fin de récurrence** : aucune tâche n'est créée après cette date.
-- Cocher, décocher puis recocher ne crée pas de doublon. Si tu avais coché par erreur, la suivante reste dans la liste.
-
----
-
-## Partager sa feuille avec quelqu'un
-
-1. Dans l'outil : ⚙️ → **Ouvrir la feuille Google**.
-2. Dans la feuille : **Partager**, écris l'adresse Google de la personne.
-3. Choisis **Éditeur** (elle peut tout modifier) ou **Lecteur** (elle peut seulement regarder).
-4. La personne ouvre la page, se connecte, puis **Choisir une feuille** → **Partagées avec moi**.
-
-Pour retirer l'accès, retire la personne du partage dans Google.
-
-## Qui voit quoi
-
-- L'accès est **exactement** celui du partage Google. Sans accès à la feuille, personne ne voit tes tâches.
-- Toute personne qui a accès à la feuille voit **toutes** les tâches qu'elle contient.
-- Chaque ajout est signé. La colonne « Créé par » donne le nom. Les colonnes V et W donnent l'adresse Google de la personne qui a créé la tâche et de la dernière qui l'a modifiée. La colonne X relie une tâche récurrente à la précédente.
-- La personne qui a fait l'installation ne voit pas les feuilles des autres.
+- Partage depuis ⚙️ → **Membres** avec le courriel Google de la personne : Google lui envoie un lien d'invitation. Elle l'ouvre, se connecte avec ce compte et choisit la feuille partagée une fois.
+- Ou partage depuis Google Sheets (⚙️ → **Ouvrir la feuille Google**) ; elle utilise alors **Choisir une feuille** → **Partagées avec moi**.
+- L'accès est exactement celui du partage Google. Toute personne qui a accès à la feuille voit toutes ses tâches.
+- L'application n'atteint que les fichiers qu'elle crée ou que tu choisis (`drive.file`), pas le reste de ton Drive.
 - Il n'y a pas de serveur : ton téléphone parle directement à Google.
+- Avec une clé Gemini, chaque analyse envoie ta phrase, la date et les noms des membres à Gemini. Avec le forfait gratuit, Google peut utiliser ce texte pour améliorer ses produits. Sans clé, la phrase est analysée sur ton appareil (date, heure, priorité, récurrence, rappel, personnes, catégorie par mots-clés).
 
-## Dépannage
+### Sans réseau et rappels
 
-| Problème | Solution |
-| --- | --- |
-| Pas de bouton micro | Ton navigateur ne reconnaît pas la voix. Utilise Chrome ou Samsung Internet. |
-| « Autorise le micro » | Touche le cadenas à gauche de l'adresse, puis autorise le micro. |
-| « La connexion Google n'est pas encore configurée » | La partie A, étape 6, n'est pas faite, ou la page n'est pas encore à jour (attends 2 minutes). |
-| La fenêtre de connexion ne s'ouvre pas | Autorise les fenêtres surgissantes pour ce site. |
-| `origin_mismatch` | Partie A, étape 4 : l'adresse doit être exactement `https://dukeofdev.github.io`. |
-| « La clé API du développeur n'est pas valide » | Partie A, étape 5 : il manque probablement `https://docs.google.com/*`. |
-| « Cette feuille n'a pas les bonnes colonnes » | Choisis une autre feuille, ou touche **Créer mon tableau**. |
-| « Lecture seule » | Demande au propriétaire de te mettre **Éditeur**. |
-| « Ta connexion Google a expiré » | Normal après environ une heure. Touche **Se connecter avec Google**. |
-| « Clé Gemini refusée » | Recopie la clé dans ⚙️, sans espace. |
-| Le rappel ne sonne pas | L'outil note les rappels dans la feuille, mais n'envoie pas de notification. |
+- L'application garde une copie sur ton appareil : elle s'ouvre sans réseau et envoie tes changements au retour de la connexion.
+- Facultatif : ⚙️ → **Rappels par l'agenda** copie tes tâches datées dans un agenda « ConsiderTaskDone » à part, dans Google Agenda, pour que ton téléphone te les rappelle. L'autorisation d'agenda n'est demandée que si tu l'actives.
 
-## Ce que l'outil ne fait pas (encore)
+### Limites actuelles
 
-- Aucune notification ni rappel sonore.
-- Cocher une tâche récurrente ailleurs (directement dans la feuille) ne crée la suivante qu'à la prochaine ouverture de la page, une fois l'échéance passée.
-- Il faut une connexion Internet.
+- La page web n'envoie pas de notification elle-même ; utilise les rappels par l'agenda.
+- La connexion Google dure environ une heure. Touche alors **Reconnecter** ; les changements faits entre-temps sont gardés et envoyés.
+- La version Android, avec ses propres rappels, est encore en essai et n'est pas sur le Play Store.
 
----
-
-## Pour la maintenance
+### Développement
 
 Page statique, sans étape de construction, publiée par GitHub Pages.
 
@@ -219,4 +150,6 @@ npm test            # logique (Node 20+)
 python3 e2e/run.py  # navigateur, avec un Google simulé (Playwright)
 ```
 
-La feuille a un onglet `Tâches` (21 colonnes, IDs `T-001` jamais réutilisés, dates en texte `AAAA-MM-JJ HH:MM`) et un onglet `Schéma` dont la colonne « Choix possibles » alimente les listes. Les colonnes V et W servent aux signatures et X à la récurrence, seulement si elles sont libres. Les nouvelles lignes sont insérées après la dernière tâche.
+Pour héberger ta propre copie, crée un projet Google Cloud avec les API Sheets, Drive et Picker, un client OAuth Web pour ton adresse et une clé API limitée au Picker (sites permis : ton adresse et `https://docs.google.com/*`). Mets l'ID client, la clé et le numéro de projet dans [`js/config.js`](js/config.js). Ces valeurs sont faites pour être visibles. **N'y mets jamais de clé Gemini.**
+
+La feuille a un onglet `Tâches` (21 colonnes, IDs comme `T-001` jamais réutilisés, dates en texte `AAAA-MM-JJ HH:MM`) et un onglet `Schéma` qui alimente les listes. Les colonnes V et W servent aux signatures et X à la récurrence, seulement si elles sont libres.

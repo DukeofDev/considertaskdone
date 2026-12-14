@@ -63,16 +63,34 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
 
   let mic = null;
   if (Recognition) {
-    mic = h('button', { type: 'button', className: 'mic', 'aria-label': 'Dicter', onclick: () => {
+    // Micro refusé : celui du clavier ne demande aucune permission au site.
+    const useKeyboard = () => {
+      status.textContent = `Touche le champ « Tâche », puis le micro de ton clavier.${editing ? '' : ' Ensuite, « Analyser le message ».'}`;
+      title.focus();
+    };
+    // Demander le micro directement fait apparaître la fenêtre du navigateur quand la dictée seule ne le fait pas.
+    const askMic = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream.getTracks().forEach((track) => track.stop());
+        return true;
+      } catch { return false; }
+    };
+    const dictate = (mayAsk) => {
       const rec = new Recognition();
       rec.lang = 'fr-CA';
       mic.classList.add('listening');
       status.textContent = 'Parle maintenant…';
       rec.onresult = (e) => { title.value = [...e.results].map((r) => r[0].transcript).join(' ').trim(); run(); };
-      rec.onerror = (e) => { status.textContent = e.error === 'not-allowed' ? 'Autorise le micro dans ton navigateur.' : 'Je n\'ai rien entendu. Réessaie.'; };
+      rec.onerror = async (e) => {
+        if (!['not-allowed', 'service-not-allowed'].includes(e.error)) status.textContent = 'Je n\'ai rien entendu. Réessaie.';
+        else if (mayAsk && await askMic()) dictate(false);
+        else useKeyboard();
+      };
       rec.onend = () => mic.classList.remove('listening');
       rec.start();
-    } }, '🎤');
+    };
+    mic = h('button', { type: 'button', className: 'mic', 'aria-label': 'Dicter', onclick: () => dictate(true) }, '🎤');
   }
 
   const read = () => {
