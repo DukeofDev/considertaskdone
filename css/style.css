@@ -347,14 +347,14 @@ a.big.primary { display: grid; place-content: center; color: var(--on-accent); }
 @keyframes g-frame { 0% { opacity: 0; transform: translateX(2rem); } 5%, 30% { opacity: 1; transform: none; } 35%, 100% { opacity: 0; transform: translateX(-2rem); } }
 
 /* La fenêtre de Google : ligne touchée, puis « Sélectionner ». */
-.picker { height: 10.5rem; text-align: left; }
+.gpick { height: 10.5rem; text-align: left; }
 .g-window { position: absolute; inset: .7rem 1.6rem; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); }
 .g-bar { height: 2rem; padding: 0 .8rem; display: flex; align-items: center; border-bottom: 1px solid var(--line); font-size: .8rem; font-weight: 700; color: var(--muted); }
 .g-choice { display: flex; align-items: center; gap: .6rem; margin: .6rem; padding: .5rem .6rem; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); animation: g-choose 6s infinite; }
 .g-choice .g-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
 .g-choice b { color: var(--accent); animation: g-checked 6s infinite; }
 .g-select { position: absolute; right: .7rem; bottom: .7rem; padding: .35rem 1rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: .85rem; font-weight: 700; animation: g-press 6s infinite; }
-.picker .g-finger { left: 55%; top: 4.3rem; opacity: 0; animation: g-pickfinger 6s ease-in-out infinite; }
+.gpick .g-finger { left: 55%; top: 4.3rem; opacity: 0; animation: g-pickfinger 6s ease-in-out infinite; }
 @keyframes g-choose { 0%, 28% { background: transparent; } 34%, 100% { background: color-mix(in srgb, var(--accent) 16%, transparent); } }
 @keyframes g-checked { 0%, 28% { opacity: 0; transform: scale(0); } 36% { transform: scale(1.4); } 42%, 100% { opacity: 1; transform: none; } }
 @keyframes g-press { 0%, 68%, 80%, 100% { transform: none; } 73% { transform: scale(.85); } }

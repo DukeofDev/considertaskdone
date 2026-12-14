@@ -12,7 +12,7 @@ const swipe = (name, left, right) => el('scene swipe',
   el('g-finger'));
 
 // La fenêtre de Google : on touche le tableau, puis « Sélectionner ».
-export const pickerScene = (board) => el('scene picker',
+export const pickerScene = (board) => el('scene gpick',
   el('g-window',
     el('g-bar', 'Google'),
     el('g-choice', h('span', {}, '📋'), h('span', { className: 'g-name' }, board || t('Tableau partagé')), h('b', {}, '✓')),
