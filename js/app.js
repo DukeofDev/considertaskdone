@@ -1453,12 +1453,10 @@ async function start() {
   if (invite) return openInvite();
   const expired = t('Ta connexion a expiré. Reconnecte-toi.');
   const active = store.get(userKey('active'));
-  localStorage.setItem('diag', `start active=${active} signed=${signedIn()}`); // DIAG temporaire
   if (!active) return signedIn() ? showBoards() : showWelcome(expired);
   try {
     await openBoard(active, { keep: true }); // depuis la copie de l'appareil, même sans réseau ni connexion
   } catch (error) {
-    localStorage.setItem('diag', `erreur ${error.status} ${error.message} ${error.stack}`.slice(0, 900)); // DIAG temporaire
     if (!signedIn()) return showWelcome(expired);
     showBoards();
     toast(friendly(error));

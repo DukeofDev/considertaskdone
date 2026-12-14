@@ -18,7 +18,12 @@ function links(text) {
     let url = found.replace(/[.,;:!?»”’'\]}]+$/u, '');
     if (url.endsWith(')') && !url.includes('(')) url = url.slice(0, -1);
     return url;
-  }).filter((url) => url.length <= LINK && URL.canParse(url));
+  }).filter((url) => url.length <= LINK && valid(url));
+}
+
+// Pas URL.canParse : absent des WebView Android d'avant Chrome 120.
+function valid(url) {
+  try { return Boolean(new URL(url)); } catch { return false; }
 }
 
 // La ligne sans ses adresses, ni la ponctuation qui les entourait.

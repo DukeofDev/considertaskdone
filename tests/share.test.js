@@ -57,3 +57,14 @@ test('que les trois champs prévus, quoi que dise le texte', () => {
   const draft = shareDraft('Assigné à: Sam\n__proto__: x\nStatut: Fait');
   assert.deepEqual(Object.keys(draft), ['Tâche', 'Description']);
 });
+
+test('une adresse passe aussi sur un WebView sans URL.canParse', () => {
+  const canParse = URL.canParse;
+  URL.canParse = undefined;
+  try {
+    assert.equal(shareDraft('https://exemple.test/recette', 'Tarte')['Lien'], 'https://exemple.test/recette');
+    assert.equal(shareDraft('http://[ vraiment pas', '')['Lien'], undefined);
+  } finally {
+    URL.canParse = canParse;
+  }
+});
