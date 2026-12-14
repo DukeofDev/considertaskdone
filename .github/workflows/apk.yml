@@ -37,8 +37,4 @@ jobs:
           # La compilation échoue si l'APK n'est pas signé avec la clé affichée plus haut.
           want=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep SHA1: | awk '{print $2}' | tr -d ':' | tr 'A-F' 'a-f')
           grep -q "$want" "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: considertaskdone-apk
-          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      # Pas de téléversement : dépôt public, l'APK ne doit pas y être téléchargeable (13 déc. 2026).
