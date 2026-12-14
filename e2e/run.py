@@ -957,6 +957,61 @@ def widget(browser, errors):
     assert page.evaluate('window.__widget.at(-1)') == ''      # plus rien à l'écran d'accueil après déconnexion
     print('OK  widget Android : tâches envoyées, boutons et lignes ouvrent l\'appli au bon endroit, vidé à la déconnexion')
 
+HOST = """if (location.pathname.endsWith('widget.html')) window.WidgetHost = {
+  input: () => localStorage.getItem('__input'), done: (out) => { window.__done = JSON.parse(out); } };"""
+
+def arriere_plan(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.context.add_init_script(HOST)
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    today = datetime.now().strftime('%Y-%m-%d')
+    for title, number in (('appeler le garage', 'T-001'), ('sortir les bacs', 'T-002')):
+        expect(page.locator('#dialog')).to_be_hidden()
+        page.locator('#add').click()
+        page.locator('input[name="Tâche"]').fill(title)
+        page.locator('input[name="date"]').fill(today)
+        page.locator('input[name="time"]').fill('23:59')
+        page.get_by_role('button', name='Ajouter', exact=True).click()
+        expect(page.locator('#toast')).to_contain_text(f'Ajoutée : {number}')
+    rows = fake.sheets['feuille1']['tabs']['Tâches']
+    row = lambda number: next(r for r in rows if r[0] == number)
+
+    def run(*actions, expect_pending=0):
+        payload = [{'n': i + 1, 'board': 'feuille1', 'id': task, 'name': name, 'at': int(datetime.now().timestamp() * 1000)} for i, (task, name) in enumerate(actions)]
+        page.goto(URL + '?v')                                  # page neutre pour préparer l'entrée
+        page.evaluate('(v) => localStorage.setItem("__input", v)', json.dumps({'actions': payload, 'board': 'feuille1'}))
+        page.goto(URL + 'widget.html')
+        for _ in range(100):
+            if page.evaluate('Boolean(window.__done)'): break
+            page.wait_for_timeout(100)
+        out = page.evaluate('window.__done')
+        assert out and out['handled'] == [a['n'] for a in payload] and out['pending'] == expect_pending, out
+        return out, {i['id']: i for i in json.loads(out['state'])['items']}
+
+    _, items = run(('T-001', 'done'))                          # coché sur le widget : écrit dans la feuille
+    assert row('T-001')[5] == 'Fait' and items['T-001']['done'] == today, (row('T-001'), items)
+    run(('T-001', 'done'))                                     # rejoué : rien ne change
+    assert row('T-001')[5] == 'Fait'
+    _, items = run(('T-001', 'reopen'))                        # deuxième toucher : annulé
+    assert row('T-001')[5] == 'À faire' and 'done' not in items['T-001'], (row('T-001'), items)
+    _, items = run(('T-002', 'postpone'))
+    assert row('T-002')[4][:10] > today and items['T-002']['date'] > today, row('T-002')
+
+    fake.down = True                                           # sans réseau : gardé, envoyé plus tard
+    _, items = run(('T-001', 'done'), expect_pending=1)
+    assert row('T-001')[5] == 'À faire' and items['T-001']['done'] == today, (row('T-001'), items)
+    fake.down = False
+    run()
+    assert row('T-001')[5] == 'Fait', row('T-001')
+
+    rows.append(['T-003', 'ajoutée par Sam', '', 'Alex', f'{today} 23:00', 'À faire'])
+    _, items = run()                                           # rafraîchi sans ouvrir l'appli
+    assert items['T-003']['title'] == 'ajoutée par Sam', items
+    print('OK  widget en arrière-plan : fait, annulé, reporté, hors ligne puis envoyé, ajouts des autres')
+
 def confirmation(browser, errors):
     page = new_page(browser, errors)
     page.add_init_script("speechSynthesis.speak = (u) => (window.__spoken ??= []).push(u.text); speechSynthesis.cancel = () => {};")
@@ -1099,6 +1154,7 @@ with sync_playwright() as p:
     frictions(browser, errors)
     widget(browser, errors)
     confirmation(browser, errors)
+    arriere_plan(browser, errors)
     aide(browser, errors)
     grand_ecran(browser, errors)
     browser.close()
