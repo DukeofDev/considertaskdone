@@ -937,6 +937,28 @@ def aide(browser, errors):
     shot(page, 'aide')
     print('OK  aide intégrée et présentation en 3 écrans')
 
+def grand_ecran(browser, errors):
+    page = new_page(browser, errors)
+    box = lambda selector: page.locator(selector).bounding_box()
+    page.goto(URL + '?demo')
+    expect(card(page, 'overdue', 'bibliothèque')).to_be_visible()
+    assert box('[data-section="overdue"]')['x'] == box('[data-section="mine"]')['x'], 'téléphone : une seule colonne'
+
+    page.set_viewport_size({'width': 1440, 'height': 900})     # PC : sections côte à côte
+    sections = page.locator('main section').evaluate_all('els => els.map(e => Math.round(e.getBoundingClientRect().x))')
+    assert len(set(sections)) >= 3, f'au moins 3 colonnes : {sections}'
+    assert box('main')['width'] > 1000 and box('.week')['width'] > 1000, 'la largeur est utilisée'
+    assert box('#tabs')['width'] < 700, 'les onglets restent regroupés'
+    assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), 'aucun défilement horizontal'
+    shot(page, 'pc-accueil')
+    swipe(page, card(page, 'mine', 'Glisse-moi'), -160)        # les gestes marchent encore à la souris
+    expect(card(page, 'mine', 'Glisse-moi')).to_have_count(0)
+    page.get_by_role('button', name='Toutes').click()
+    cards = page.locator('[data-section="allTasks"] .card').evaluate_all('els => els.map(e => Math.round(e.getBoundingClientRect().x))')
+    assert len(set(cards)) >= 3, f'liste en plusieurs colonnes : {cards}'
+    shot(page, 'pc-toutes')
+    print('OK  grand écran : colonnes sur PC, une seule sur téléphone')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
@@ -957,6 +979,7 @@ with sync_playwright() as p:
     frictions(browser, errors)
     confirmation(browser, errors)
     aide(browser, errors)
+    grand_ecran(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.

@@ -556,6 +556,7 @@ function render() {
   if (held) return;
   painted = stamp();
   const content = { home: renderHome, all: renderAll, search: renderSearch }[ui.tab]();
+  main.dataset.view = ui.tab; // sur grand écran, chaque onglet a sa disposition
   main.replaceChildren(...[
     demo && h('p', { className: 'banner' }, t('Mode démo : données fictives, rien n\'est envoyé à Google.')),
     readOnly && h('p', { className: 'banner' }, t('Lecture seule : cette feuille t\'est partagée sans droit de modification.')),
@@ -575,6 +576,7 @@ function screen(...content) {
   repo = null;
   chrome(false);
   $('boardname').textContent = 'ConsiderTaskDone';
+  delete main.dataset.view;
   main.replaceChildren(h('div', { className: 'welcome' }, ...content.filter(Boolean)));
 }
 

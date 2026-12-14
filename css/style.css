@@ -135,6 +135,21 @@ dialog::backdrop { background: #0006; backdrop-filter: blur(3px); }
 .error { color: var(--danger); }
 .error:empty { display: none; }
 
+/* Grand écran (PC, tablette couchée) : la largeur sert à montrer plusieurs listes d'un coup. */
+@media (min-width: 900px) {
+  header { padding-left: max(.75rem, calc(50vw - 37.5rem)); padding-right: max(.75rem, calc(50vw - 37.5rem)); }
+  main { max-width: 76.5rem; }
+  main[data-view=home] { columns: 3 17rem; column-gap: 1.25rem; }
+  main[data-view=home] > :not(section) { column-span: all; }
+  main[data-view=home] > section { break-inside: avoid; }
+  main[data-view=home] > section > h2 { margin-top: 0; padding-top: 1.2rem; } /* les trois colonnes partent à la même hauteur */
+  main[data-view=all] section, main[data-view=search] section { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); column-gap: .75rem; align-items: start; }
+  main[data-view=all] section > :not(.card), main[data-view=search] section > :not(.card) { grid-column: 1 / -1; }
+  .welcome { max-width: 30rem; margin: 0 auto; }
+  #tabs { left: 50%; right: auto; width: 32rem; transform: translateX(-50%); bottom: .75rem; border-radius: 999px; }
+  #add { right: max(1.5rem, calc(50vw - 37.5rem)); bottom: 1.25rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
