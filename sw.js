@@ -32,6 +32,7 @@ const FILES = [
   './js/store.js',
   './js/themes.js',
   './js/views.js',
+  './js/widget.js',
 ];
 
 self.addEventListener('install', (event) => {

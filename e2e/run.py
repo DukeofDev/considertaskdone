@@ -877,6 +877,46 @@ def frictions(browser, errors):
     assert heard == [{'language': 'fr-CA', 'prompt': 'Parle maintenant…'}], heard
     print('OK  appli Android : connexion gardée, hors ligne, dictée du téléphone')
 
+WIDGET = """window.__widget = [];
+window.Capacitor.Plugins.Widget = { update: async (o) => { window.__widget.push(o.state); },
+  addListener: async (name, fn) => { window.__tap = fn; } };"""
+
+def widget(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    page.add_init_script(ANDROID + WIDGET)
+    page.reload()
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    sent = lambda: json.loads(page.evaluate('window.__widget.at(-1)'))
+    add(page, 'sortir les bacs', 'T-001')                      # sans date : pas sur le widget
+    add_dated(page, 'appeler le garage', '23:59', 'T-002')
+    assert [i['title'] for i in sent()['items']] == ['appeler le garage'], sent()
+
+    page.evaluate("window.__tap({ name: 'add' })")            # bouton + du widget
+    expect(page.locator('#dialog input[name="Tâche"]')).to_be_visible()
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    page.evaluate("window.__said = 'acheter du pain'; window.__tap({ name: 'dictate' })")   # bouton micro
+    expect(page.locator('#dialog input[name="Tâche"]')).to_have_value('acheter du pain')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    page.evaluate("window.__tap({ name: 'open', taskId: 'T-002' })")   # toucher une ligne
+    expect(page.locator('#dialog .detail h2')).to_have_text('appeler le garage')
+    page.locator('#dialog').evaluate('d => d.close()')
+
+    page.locator('.card', has_text='garage').first.locator('.check').click()
+    expect(page.locator('#toast')).to_be_visible()
+    for _ in range(50):
+        if not sent()['items']: break
+        page.wait_for_timeout(100)
+    assert sent()['items'] == [], sent()                      # tâche cochée : partie du widget
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Se déconnecter').click()
+    expect(page.locator('#signin')).to_be_visible()
+    assert page.evaluate('window.__widget.at(-1)') == ''      # plus rien à l'écran d'accueil après déconnexion
+    print('OK  widget Android : tâches envoyées, boutons et lignes ouvrent l\'appli au bon endroit, vidé à la déconnexion')
+
 def confirmation(browser, errors):
     page = new_page(browser, errors)
     page.add_init_script("speechSynthesis.speak = (u) => (window.__spoken ??= []).push(u.text); speechSynthesis.cancel = () => {};")
@@ -1016,6 +1056,7 @@ with sync_playwright() as p:
     barres_systeme(browser, errors)
     english(browser, errors)
     frictions(browser, errors)
+    widget(browser, errors)
     confirmation(browser, errors)
     aide(browser, errors)
     grand_ecran(browser, errors)

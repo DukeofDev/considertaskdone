@@ -145,6 +145,7 @@ export default {
   "Parle maintenant…": "Speak now…",
   "Je n'ai rien entendu. Réessaie.": "I didn't hear anything. Try again.",
   "Dicter": "Dictate",
+  "à jour à": "updated at",
   "Modifier {id}": "Edit {id}",
   "Nouvelle tâche": "New task",
   "Analyser le message": "Read the message",

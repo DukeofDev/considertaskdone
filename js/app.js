@@ -11,6 +11,7 @@ import * as google_ from './google.js';
 import { interpret } from './interpret.js';
 import { syncMirror, calendarApi } from './mirror.js';
 import { syncAlarms, cancelAlarms } from './alarms.js';
+import { widgetState } from './widget.js';
 import * as views from './views.js';
 import { changesFor, validate, defaults, REMEMBERED } from './actions.js';
 import { COLUMNS, UNASSIGNED, BASE_CHOICES, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName } from './schema.js';
@@ -141,6 +142,30 @@ async function silence() {
   await alarmQueue;
 }
 
+// ---------- Widget de l'écran d'accueil (appli Android seulement) ----------
+const widgetPlugin = () => (inApp() ? window.Capacitor.Plugins?.Widget : null);
+let tapped = null; // bouton du widget touché avant que le tableau soit à l'écran
+
+// Ce que le widget affiche. Une chaîne vide le vide : personne n'est connecté.
+function showOnWidget() {
+  if (demo) return;
+  const state = board && session ? JSON.stringify(widgetState(tasks, { me, now: new Date() })) : '';
+  widgetPlugin()?.update({ state }).catch(() => {});
+}
+
+function followWidget() {
+  const action = tapped;
+  if (!action || !repo) return;
+  tapped = null;
+  const task = action.taskId && tasks.find((x) => x['ID'] === action.taskId);
+  if (action.name === 'open') { if (task) openDetail(task); return; }
+  if (readOnly) return;
+  openForm();
+  if (action.name === 'dictate') dialog.querySelector('.mic')?.click();
+}
+
+widgetPlugin()?.addListener('action', (action) => { tapped = action; followWidget(); });
+
 // ---------- Miroir Google Agenda ----------
 const mirrorOn = () => !demo && Boolean(session) && store.get(userKey('agenda'), false);
 let mirrorQueue = Promise.resolve();
@@ -148,6 +173,7 @@ let mirrorQueue = Promise.resolve();
 // Un passage à la fois ; chacun part de l'état le plus récent des tâches.
 function mirror({ off = false } = {}) {
   ring();
+  showOnWidget();
   mirrorQueue = mirrorQueue.then(async () => {
     if (!repo || !signedIn() || !navigator.onLine || (!off && (unreachable || !mirrorOn() || !session.calendar))) return false;
     try {
@@ -700,6 +726,7 @@ async function signOut() {
   store.set('session', null);
   session = null;
   await silence();
+  widgetPlugin()?.update({ state: '' }).catch(() => {});
   closeDialog();
   showWelcome();
 }
