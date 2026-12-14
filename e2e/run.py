@@ -1159,7 +1159,7 @@ WIDGET = """window.__widget = [];
 window.Capacitor.Plugins.Widget = { update: async (o) => { window.__widget.push(o.state); },
   addListener: async (name, fn) => { window.__tap = fn;
   const early = localStorage.getItem('__early');   // toucher gardé par Android pendant que l'appli démarre
-  if (early) { localStorage.removeItem('__early'); setTimeout(() => fn({ name: early }), 0); } } };"""
+  if (early) { localStorage.removeItem('__early'); setTimeout(() => fn(early.startsWith('{') ? JSON.parse(early) : { name: early }), 0); } } };"""
 
 def widget(browser, errors):
     fake = FakeGoogle()
@@ -1203,6 +1203,78 @@ def widget(browser, errors):
     expect(page.locator('#signin')).to_be_visible()
     assert page.evaluate('window.__widget.at(-1)') == ''      # plus rien à l'écran d'accueil après déconnexion
     print('OK  widget Android : tâches envoyées, boutons et lignes ouvrent l\'appli au bon endroit, vidé à la déconnexion')
+
+# Texte venu d'une autre appli et raccourcis de l'icône : le même chemin que le widget.
+def partage_texte(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    page.add_init_script(ANDROID + WIDGET)
+    share = lambda text, subject='': page.evaluate('([text, subject]) => window.__tap({ name: "share", text, subject })', [text, subject])
+    later = lambda action: page.evaluate('a => localStorage.setItem("__early", JSON.stringify(a))', action)   # avant que la page écoute
+    title, form = page.locator('#dialog input[name="Tâche"]'), page.locator('#dialog')
+    close = lambda: form.get_by_role('button', name='Fermer').click()
+
+    later({'name': 'share', 'text': 'appeler le garage demain à 10h'})   # appli fermée, personne de connecté
+    page.reload()
+    expect(page.locator('#signin')).to_be_visible()
+    expect(form).to_be_hidden()
+    page.locator('#signin').click()
+    expect(page.locator('#create')).to_be_visible()                      # connecté, mais aucun tableau
+    expect(form).to_be_hidden()
+    page.locator('#create').click()
+    expect(title).to_have_value('appeler le garage')                     # analysé comme une dictée
+    expect(page.locator('input[name="time"]')).to_have_value('10:00')
+    expect(page.locator('.chips')).to_contain_text("Voici ce que j'ai compris")
+    rows = lambda: fake.sheets['feuille1']['tabs']['Tâches'][1:]
+    page.wait_for_timeout(300)
+    assert rows() == [], rows()                                          # rien sans confirmation
+    shot(page, 'partage-phrase')
+    confirme(page)
+    form.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text('Ajoutée : T-001')
+    assert [r[1] for r in rows()] == ['appeler le garage']
+
+    share('Épicerie\n- lait\n- <img src=x onerror=alert(1)>')         # plusieurs lignes, déjà ouverte
+    expect(title).to_have_value('Épicerie')
+    expect(page.locator('textarea[name="Description"]')).to_be_visible()  # ce qui sera gardé se voit
+    expect(page.locator('textarea[name="Description"]')).to_have_value('Épicerie\n- lait\n- <img src=x onerror=alert(1)>')
+    expect(page.locator('.chips')).to_be_empty()
+    shot(page, 'partage-lignes')
+
+    share('https://exemple.test/recette', 'Tarte aux pommes')            # remplace le formulaire ouvert
+    expect(title).to_have_value('Tarte aux pommes')
+    expect(page.locator('input[name="Lien"]')).to_have_value('https://exemple.test/recette')
+    expect(page.locator('input[name="Lien"]')).to_be_visible()
+    close()
+
+    share('')                                                            # rien de reçu : formulaire vide
+    expect(title).to_have_value('')
+    close()
+    assert len(rows()) == 1, rows()
+
+    page.get_by_role('button', name='Membres').click()                   # fenêtre par-dessus : refermée
+    page.evaluate("window.__tap({ name: 'add' })")                       # raccourci « Nouvelle tâche »
+    expect(page.locator('#people')).to_be_hidden()
+    expect(title).to_be_visible()
+    close()
+
+    later({'name': 'dictate'})                                           # raccourci « Dictée », appli fermée
+    page.add_init_script("window.__said = 'acheter du pain'")
+    page.reload()
+    expect(title).to_have_value('acheter du pain')
+    close()
+
+    fake.sheets['feuille1']['access']['alex@exemple.test'] = 'reader'    # lecture seule
+    page.reload()
+    expect(page.locator('.banner', has_text='Lecture seule')).to_be_visible()
+    for action in ({'name': 'add'}, {'name': 'dictate'}, {'name': 'share', 'text': 'non'}):
+        page.locator('#toast').evaluate('el => { el.hidden = true; }')
+        page.evaluate('a => window.__tap(a)', action)
+        expect(page.locator('#toast')).to_contain_text('Lecture seule')
+        expect(form).to_be_hidden()
+    assert len(rows()) == 1, rows()
+    print('OK  texte partagé et raccourcis : formulaire prérempli, jamais enregistré seul ; fermée, non connectée, sans tableau, lecture seule')
 
 HOST = """if (location.pathname.endsWith('widget.html')) window.WidgetHost = {
   input: () => localStorage.getItem('__input'), done: (out) => { window.__done = JSON.parse(out); } };"""
@@ -1669,6 +1741,7 @@ with sync_playwright() as p:
     english(browser, errors)
     frictions(browser, errors)
     widget(browser, errors)
+    partage_texte(browser, errors)
     invitation_android(browser, errors)
     confirmation(browser, errors)
     arriere_plan(browser, errors)

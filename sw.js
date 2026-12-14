@@ -30,6 +30,7 @@ const FILES = [
   './js/quick.js',
   './js/schema.js',
   './js/session.js',
+  './js/share.js',
   './js/sheetlang.js',
   './js/sheets.js',
   './js/store.js',

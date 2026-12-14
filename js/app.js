@@ -12,6 +12,7 @@ import { interpret } from './interpret.js';
 import { syncMirror, calendarApi } from './mirror.js';
 import { syncAlarms, cancelAlarms } from './alarms.js';
 import { widgetState } from './widget.js';
+import { shareDraft } from './share.js';
 import * as views from './views.js';
 import { changesFor, validate, defaults, REMEMBERED } from './actions.js';
 import { COLUMNS, UNASSIGNED, BASE_CHOICES, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName, fold } from './schema.js';
@@ -187,9 +188,9 @@ async function silence() {
   await alarmQueue;
 }
 
-// ---------- Widget de l'écran d'accueil (appli Android seulement) ----------
+// ---------- Widget, raccourcis et texte partagé (appli Android seulement) ----------
 const widgetPlugin = () => (inApp() ? window.Capacitor.Plugins?.Widget : null);
-let tapped = null; // bouton du widget touché avant que le tableau soit à l'écran
+let tapped = null; // geste reçu (widget, raccourci, partage) avant que le tableau soit à l'écran
 
 // Ce que le widget affiche. Une chaîne vide le vide : personne n'est connecté.
 function showOnWidget() {
@@ -204,9 +205,15 @@ function followWidget() {
   tapped = null;
   const task = action.taskId && tasks.find((x) => x['ID'] === action.taskId);
   if (action.name === 'open') { if (task) openDetail(task); return; }
-  if (readOnly) return;
-  openForm();
+  if (readOnly) return toast(t('Lecture seule : cette feuille t\'est partagée sans droit de modification.'));
+  const draft = action.name === 'share' ? shareDraft(action.text, action.subject) : {};
+  peopleBox.close(); // le formulaire ne doit pas s'ouvrir derrière
+  openForm(null, draft);
   if (action.name === 'dictate') dialog.querySelector('.mic')?.click();
+  if (action.name !== 'share') return;
+  // Ce qui sera enregistré doit se voir ; une courte phrase est analysée comme une dictée.
+  if (draft['Description'] || draft['Lien']) dialog.querySelector('details').open = true;
+  else dialog.querySelector('.analyze').click(); // texte vide : sans effet
 }
 
 widgetPlugin()?.addListener('action', (action) => { tapped = action; followWidget(); });
@@ -523,11 +530,11 @@ function openMembers(form) {
   peopleBox.showModal();
 }
 
-function openForm(existing) {
+function openForm(existing, draft) {
   const lastKey = userKey(`last.${board.id}`);
   const last = { ...store.get(lastKey, {}) };
   if (!choices['Assigné à'].includes(last['Assigné à'])) delete last['Assigné à']; // membre supprimé ou renommé
-  const task = existing ?? defaults(me, last);
+  const task = existing ?? { ...defaults(me, last), ...draft };
   const form = taskForm({
     task, choices, analyze, editing: Boolean(existing), onClose: closeDialog, onMembers: () => openMembers(form),
     onSubmit: (values, initial) => {
@@ -896,6 +903,7 @@ async function signOut() {
   store.set('session', null);
   session = null;
   await silence();
+  tapped = null; // le texte partagé ne passe pas au compte suivant
   widgetPlugin()?.update({ state: '' }).catch(() => {});
   closeDialog();
   showWelcome();
