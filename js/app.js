@@ -13,6 +13,7 @@ import { syncMirrors, calendarApi } from './mirror.js';
 import { syncSheetAlarms, cancelAlarms } from './alarms.js';
 import { widgetFor } from './widget.js';
 import { colorOf, colored, upsert, splitKey } from './boards.js';
+import { shareDraft } from './share.js';
 import * as views from './views.js';
 import { changesFor, validate, defaults, REMEMBERED } from './actions.js';
 import { COLUMNS, UNASSIGNED, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName, fold } from './schema.js';
@@ -26,6 +27,7 @@ import { sheetLanguage } from './sheetlang.js';
 import { connected, sessionKeeper } from './session.js';
 import { helpPanel, reportLink } from './help.js';
 import { helpDot, openTour } from './guide.js';
+import { createLicense } from './license.js';
 import { inviteFrom, inviteDetails, inviteFromUrl, inviteLink, inAppBrowser, intentLink, sendInvite, copyLink, shareSheet } from './invite.js';
 import { welcomeSteps, confirmSteps, otherAppSteps, joinedPanel, progress, joinHelp } from './join.js';
 
@@ -56,7 +58,7 @@ let api, me;
 // Les tableaux à l'écran, par identifiant (dans l'ordre de la liste gardée). Chacun :
 // { id, title, me, readOnly, choices, tasks, pending, fresh, repo } ; `fresh` : lu dans la feuille depuis l'ouverture.
 let sheets = new Map();
-// Celui des membres, du nom affiché et des réglages ; `me` est le nom qu'on y porte.
+// Le tableau « courant » (ouvert en dernier ou filtré) ; `me` est le nom qu'on y porte.
 let current = null, onBoard = false;
 let writes = 0, revision = 0;
 let unreachable = false; // dernière tentative sans réseau
@@ -105,6 +107,9 @@ const waiting = () => all().reduce((n, s) => n + s.pending, 0);
 // Avec plusieurs tableaux, un message dit duquel il parle.
 const about = (sheet, message) => (several() ? `« ${sheet.title} » : ${message}` : message);
 const tag = (list, id) => list.map((task) => Object.assign(task, { sheet: id }));
+const lockedNotice = (locked) => (several()
+  ? t('Lecture seule : {boards}.', { boards: locked.map((s) => `« ${s.title} »`).join(', ') })
+  : t('Lecture seule : cette feuille t\'est partagée sans droit de modification.'));
 const withMe = (lists, name) => (lists['Assigné à'].includes(name) ? lists : { ...lists, 'Assigné à': [...lists['Assigné à'], name] });
 const makeSheet = (id, repo, name, { title, canEdit }, data) => ({
   id, repo, me: name, title, readOnly: !canEdit, choices: withMe(data.choices, name), tasks: tag(data.tasks, id), pending: data.pending, fresh: false,
@@ -132,10 +137,16 @@ try {
 } catch { /* stockage indisponible : rien n'y est gardé */ }
 
 // ---------- Thème ----------
+const themeNow = () => THEMES.find((x) => x.id === store.get('theme')) ?? THEMES[0];
+// Sombre par défaut ; « auto » suit l'appareil.
+function modeNow() {
+  const choice = store.get('mode') ?? 'dark';
+  if (choice !== 'auto') return choice;
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 function applyTheme() {
-  const theme = THEMES.find((x) => x.id === store.get('theme')) ?? THEMES[0];
-  const mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  const { accent, onAccent, accentPress, accentSoft } = theme[mode];
+  const mode = modeNow();
+  const { accent, onAccent, accentPress, accentSoft } = themeNow()[mode];
   for (const [k, v] of Object.entries({ ...NEUTRAL[mode], accent, 'on-accent': onAccent, 'accent-press': accentPress, 'accent-soft': accentSoft })) {
     document.documentElement.style.setProperty(`--${k}`, v);
   }
@@ -143,12 +154,30 @@ function applyTheme() {
   document.querySelector('meta[name=theme-color]').content = NEUTRAL[mode].bg;
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
-$('palette').addEventListener('click', () => {
-  const panel = $('themes');
-  panel.hidden = !panel.hidden;
-});
-$('themes').append(...THEMES.map((theme) => h('button', { type: 'button', onclick: () => { store.set('theme', theme.id); applyTheme(); } },
-  h('i', { style: `background:linear-gradient(90deg,${theme.light.accent} 50%,${theme.dark.accent} 50%)` }), t(theme.name))));
+
+// Dans les réglages : clair ou sombre, puis la couleur d'accent.
+function appearance() {
+  const swatches = THEMES.map((theme) => {
+    const button = h('button', { type: 'button', className: 'ghost', 'data-theme': theme.id, onclick: () => { store.set('theme', theme.id); paint(); } },
+      h('i', { 'aria-hidden': 'true' }), t(theme.name));
+    return button;
+  });
+  const paint = () => {
+    applyTheme();
+    const mode = modeNow();
+    for (const [i, button] of swatches.entries()) {
+      button.setAttribute('aria-pressed', String(THEMES[i] === themeNow()));
+      button.firstChild.style.background = THEMES[i][mode].accent;
+    }
+  };
+  const choice = store.get('mode') ?? 'dark';
+  paint();
+  return h('div', { className: 'group' },
+    h('label', { className: 'language' }, h('span', {}, icon('contrast'), t('Apparence')),
+      h('select', { id: 'mode', onchange: (e) => { store.set('mode', e.target.value); paint(); } },
+        [['dark', t('Sombre')], ['light', t('Clair')], ['auto', t('Comme l\'appareil')]].map(([v, l]) => option(v, l, v === choice)))),
+    h('div', { className: 'themes', role: 'group', 'aria-label': t('Couleur') }, h('span', { className: 'themes-title' }, icon('palette'), t('Couleur')), swatches));
+}
 
 // ---------- Langue ----------
 // Le plus simple et le plus sûr : on garde le choix et on recharge la page.
@@ -160,7 +189,7 @@ function switchLanguage(next) {
 // Les textes écrits dans index.html.
 function translatePage() {
   document.documentElement.lang = locale();
-  const names = { palette: [t('Changer de couleurs'), 'palette'], refresh: [t('Actualiser'), 'refresh'], settings: [t('Réglages'), 'settings'], add: [t('Ajouter une tâche'), 'plus'] };
+  const names = { refresh: [t('Actualiser'), 'refresh'], settings: [t('Réglages'), 'settings'], add: [t('Ajouter une tâche'), 'plus'] };
   for (const [id, [name, picture]] of Object.entries(names)) {
     $(id).setAttribute('aria-label', name);
     $(id).replaceChildren(icon(picture));
@@ -203,7 +232,7 @@ const scheduleAlarms = (list) => {
   const plugin = alarmsPlugin();
   if (!plugin || demo) return;
   alarmQueue = alarmQueue
-    .then(() => syncSheetAlarms(plugin, list()))
+    .then(() => syncSheetAlarms(plugin, list().map((board) => ({ ...board, until: license.until() }))))
     .catch((error) => toast(t('Alarmes non programmées. {reason}', { reason: error.message })));
 };
 
@@ -222,9 +251,9 @@ async function silence() {
   await alarmQueue;
 }
 
-// ---------- Widget de l'écran d'accueil (appli Android seulement) ----------
+// ---------- Widget, raccourcis et texte partagé (appli Android seulement) ----------
 const widgetPlugin = () => (inApp() ? window.Capacitor.Plugins?.Widget : null);
-let tapped = null; // bouton du widget touché avant que le tableau soit à l'écran
+let tapped = null; // geste reçu (widget, raccourci, partage) avant que le tableau soit à l'écran
 
 // Ce que le widget affiche : les tâches de tous les tableaux. Une chaîne vide le vide : personne n'est connecté.
 function showOnWidget() {
@@ -237,17 +266,59 @@ function showOnWidget() {
 
 function followWidget() {
   const action = tapped;
-  if (!action || !onBoard) return;
+  if (!action || !onBoard || license.blocked()) return; // essai terminé : le geste attend derrière l'écran d'achat
   tapped = null;
   const { sheet, id } = splitKey(action.taskId ?? '', current.id);
   const task = id && sheets.get(sheet)?.tasks.find((x) => x['ID'] === id);
-  if (action.name === 'open') { if (task) openDetail(task); return; }
-  if (!writable().length) return;
-  openForm();
+  // La fenêtre demandée passe devant : rien derrière Membres, et l'offre d'achat ne la remplacera pas.
+  const front = () => { peopleBox.close(); license.dismiss(); };
+  if (action.name === 'open') { if (task) { front(); openDetail(task); } return; }
+  // La tâche ira dans le tableau choisi, sinon dans celui du dernier ajout ; la fenêtre le montre.
+  if (!targetSheet()) return toast(lockedNotice(all()));
+  const draft = action.name === 'share' ? shareDraft(action.text, action.subject) : {};
+  front();
+  openForm(null, draft);
   if (action.name === 'dictate') dialog.querySelector('.mic')?.click();
+  if (action.name !== 'share') return;
+  // Ce qui sera enregistré doit se voir ; une courte phrase est analysée comme une dictée.
+  if (draft['Description'] || draft['Lien']) dialog.querySelector('details').open = true;
+  else dialog.querySelector('.analyze').click(); // texte vide : sans effet
 }
 
 widgetPlugin()?.addListener('action', (action) => { tapped = action; followWidget(); });
+
+// ---------- Essai et déblocage (appli Android seulement, voir license.js) ----------
+const knownBoards = () => (session ? store.get(userKey('boards'), []).map((b) => b.id) : []);
+const license = createLicense({
+  plugin: inApp() && !demo ? window.Capacitor.Plugins?.License : null,
+  notifications: alarmsPlugin,
+  user: () => session?.email,
+  boards: knownBoards,
+  google: { fetchFn: keeper.fetch((...request) => fetch(...request)), token },
+  site,
+  ui: {
+    screen: (...content) => screen(...content),
+    dialog: (content) => openDialog(content),
+    close: () => closeDialog(),
+    onClose: (then) => dialog.addEventListener('close', then, { once: true }),
+    closeAll: () => { peopleBox.close(); closeDialog(); },
+    toast: (message) => toast(message),
+    silence: () => silence(),
+    signOut: () => signOut(),
+    open: () => start(),
+    reschedule: () => { if (!onBoard) return; render(); mirror(); }, // le bandeau d'essai change aussi
+    async flush() {
+      if (!signedIn()) return 0;
+      let count = 0;
+      for (const id of knownBoards()) {
+        const local = boardStore(id);
+        await local.sync().catch(() => {});
+        count += await local.pending();
+      }
+      return count;
+    },
+  },
+});
 
 // ---------- Miroir Google Agenda ----------
 const mirrorOn = () => !demo && Boolean(session) && store.get(userKey('agenda'), false);
@@ -412,6 +483,7 @@ async function refresh({ quiet = false } = {}) {
   } else if (!quiet) toast(t('À jour'));
   if (read.length) {
     await catchUp();
+    license.sheets();
     mirror();
   }
   return read.find(({ s }) => s === focused)?.data ?? null;
@@ -422,6 +494,7 @@ async function refresh({ quiet = false } = {}) {
 async function catchUp() {
   const set = sheets;
   for (const s of all()) {
+    if (!onBoard) return; // écran d'achat ou retour à la liste
     if (s.readOnly || !s.fresh) continue;
     writes++;
     revision++;
@@ -449,7 +522,7 @@ async function reconnect() {
   const before = session?.email;
   session = await google_.signIn(config.clientId, { email: before });
   store.set('session', session);
-  if (session.email !== before) [sheets, current] = [new Map(), null];
+  if (session.email !== before) [sheets, current, onBoard] = [new Map(), null, false];
   if (!onBoard) return start(); // autre compte, ou aucun tableau ouvert
   unreachable = false;
   await revalidate();
@@ -543,6 +616,7 @@ function openMembers(form, sheet = current) {
   let invitation = null;
   const draw = () => peopleBox.replaceChildren(peoplePanel({
     names: members(sheet), me: sheet.me, readOnly: sheet.readOnly, save, redraw: draw, onClose: () => peopleBox.close(),
+    onIdentity: demo || form ? null : () => { peopleBox.close(); changeIdentity(sheet); },
     sharing: demo ? null : { share, send, copy, resend: () => { invitation = { email: '' }; draw(); peopleBox.scrollTop = 0; }, invitation },
   }));
   const link = () => inviteLink(site, sheet.id, { from: session.name || sheet.me, board: sheet.title });
@@ -585,13 +659,13 @@ function targetSheet() {
   return pick(ui.sheet) ?? pick(store.get(userKey('addTo'))) ?? pick(current.id) ?? open[0];
 }
 
-function openForm(existing) {
+function openForm(existing, prefill) {
   let sheet = existing ? sheetOf(existing) : targetSheet();
   if (!sheet) return;
   const lastKey = () => userKey(`last.${sheet.id}`);
   const last = { ...store.get(lastKey(), {}) };
   if (!sheet.choices['Assigné à'].includes(last['Assigné à'])) delete last['Assigné à']; // membre supprimé ou renommé
-  const task = existing ?? defaults(sheet.me, last);
+  const task = existing ?? { ...defaults(sheet.me, last), ...prefill };
   const picker = !several() ? null : {
     list: (existing ? [sheet] : writable()).map((s) => ({ id: s.id, title: s.title, color: colorFor(s.id) })),
     selected: sheet.id,
@@ -797,9 +871,8 @@ function render() {
   const scrolled = main.querySelector('.sheetbar')?.scrollLeft ?? 0;
   main.replaceChildren(...[
     demo && h('p', { className: 'banner' }, t('Mode démo : données fictives, rien n\'est envoyé à Google.')),
-    locked.length > 0 && h('p', { className: 'banner' }, several()
-      ? t('Lecture seule : {boards}.', { boards: locked.map((s) => `« ${s.title} »`).join(', ') })
-      : t('Lecture seule : cette feuille t\'est partagée sans droit de modification.')),
+    license.banner(),
+    locked.length > 0 && h('p', { className: 'banner' }, lockedNotice(locked)),
     syncBanner(),
     sheetBar(),
     ...content,
@@ -811,15 +884,16 @@ function render() {
 
 // ---------- Écrans de départ ----------
 function chrome(visible) {
+  if (visible) document.body.classList.remove('bare'); // tableau ouvert juste après la connexion : l'en-tête revient
   for (const id of ['tabs', 'add', 'settings', 'refresh']) $(id).hidden = !visible;
 }
 
 // `bare` : l'écran de connexion, sans en-tête.
 function screen(...content) {
+  if (license.blocked() && !content[0]?.matches?.('.paywall')) return; // essai terminé : rien ne recouvre l'écran d'achat
   onBoard = false;
   chrome(false);
   document.body.classList.remove('bare');
-  $('themes').hidden = true;
   $('boardname').textContent = 'ConsiderTaskDone';
   delete main.dataset.view;
   main.replaceChildren(h('div', { className: 'welcome' }, ...content.filter(Boolean)));
@@ -885,7 +959,7 @@ function askColor(id) {
 
 async function openAdded(id) {
   const added = await openBoard(id);
-  if (added && known().length > 1) askColor(id);
+  if (added && known().length > 1 && !license.blocked()) askColor(id);
 }
 
 function renameProblem(error) {
@@ -1065,7 +1139,7 @@ async function tryJoin(invite) {
     throw error;
   }
   store.set('invite', null);
-  if (!before) celebrateJoin(invite);
+  if (!before && !license.blocked()) celebrateJoin(invite);
   return true;
 }
 
@@ -1137,8 +1211,10 @@ async function signOut() {
   await Promise.all(stores.map((s) => s.clear()));
   store.set('session', null);
   session = null;
-  [sheets, current] = [new Map(), null];
+  [sheets, current, onBoard] = [new Map(), null, false];
+  license.leave();
   await silence();
+  tapped = null; // le texte partagé ne passe pas au compte suivant
   widgetPlugin()?.update({ state: '' }).catch(() => {});
   closeDialog();
   showWelcome();
@@ -1196,12 +1272,14 @@ const inListOrder = (list) => {
 // `keep` : garder le filtre choisi (démarrage) ; sinon on montre le tableau qu'on vient d'ouvrir.
 async function showBoard(opened, { keep }) {
   const others = demo ? [] : await Promise.all(known().filter((b) => b.id !== opened.id).map(fromDevice));
+  if (license.blocked()) return; // l'essai a fini pendant l'ouverture
   sheets = inListOrder([opened, ...others.filter(Boolean)]);
   focus(opened);
   onBoard = true;
   chrome(true);
   filterOn(keep ? store.get(userKey('only'), '') : opened.id); // dessine
   showOnWidget(); // dès l'ouverture, même hors ligne
+  license.sheets();
   followWidget(); // toucher reçu avant que le tableau soit là
 }
 
@@ -1301,7 +1379,7 @@ async function openBoard(id, { ask = false, joining = null, keep = false } = {})
   const names = data.choices['Assigné à'].filter((n) => n !== UNASSIGNED);
   // Un nom retiré de la liste ailleurs n'est pas rajouté en silence : on redemande.
   const trusted = saved && (!names.length || names.includes(saved) || !info.canEdit) ? saved : null;
-  const before = current?.me;
+  const before = sheets.get(id)?.me;
   let name = trusted ?? (ask ? null : matchName(session?.name, names));
   if (!name) name = (await askIdentity(names, { current: ask ? before : null, joining })).replaceAll(',', ' ');
   if (!demo) {
@@ -1312,6 +1390,7 @@ async function openBoard(id, { ask = false, joining = null, keep = false } = {})
 
   await candidate.remember(info);
   await showBoard(Object.assign(makeSheet(id, candidate, name, info, data), { fresh: true }), { keep });
+  if (!demo) await fetchMissing(); // après une déconnexion, les autres tableaux de la liste ne sont plus sur l'appareil
   await catchUp();
   mirror();
   return added;
@@ -1323,57 +1402,21 @@ function openSettings() {
     h('div', { className: 'group' }, h('label', { className: 'language' }, h('span', {}, icon('globe'), 'Langue / Language'),
       h('select', { id: 'language', onchange: (e) => switchLanguage(e.target.value) },
         option('fr', 'Français', getLang() === 'fr'), option('en', 'English', getLang() === 'en')))),
+    appearance(),
+    license.settings(),
     h('div', { className: 'group' }, reportLink()),
     !demo && h('div', { className: 'group' },
-      h('p', {}, t('{email} — tu es « {me} »', { email: session.email, me })),
       ...agendaButtons(),
-      h('button', { type: 'button', className: 'ghost', onclick: openName }, icon('pencil'), t('Changer mon nom affiché')),
       h('button', { type: 'button', className: 'ghost', onclick: signOut }, icon('log-out'), t('Se déconnecter'))),
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: closeDialog }, t('Fermer')))));
 }
 
-// Le nom affiché est celui de son membre : le changer le renomme, et ses tâches suivent.
-// S'être pris pour un autre membre se corrige à part.
-function openName() {
-  const input = h('input', { value: me, maxLength: 40, autocomplete: 'off' });
-  const error = h('p', { className: 'hint error', role: 'alert' });
-  const rename = async (e) => {
-    e.preventDefault();
-    const button = e.submitter;
-    if (input.value.trim() === me) return closeDialog();
-    if (!signedIn()) {
-      error.textContent = t('Reconnecte-toi à Google pour gérer les membres.');
-      return;
-    }
-    button.disabled = true;
-    error.textContent = '';
-    try {
-      await saveMember({ from: me, to: input.value });
-      closeDialog();
-      toast(t('Tu t\'appelles maintenant « {me} »', { me }));
-    } catch (failure) {
-      error.textContent = failure.message;
-      button.disabled = false;
-    }
-  };
-  openDialog(h('div', {},
-    heading('pencil', t('Changer mon nom affiché')),
-    several() && h('p', { className: 'sheettag' }, swatch(colorFor(current.id)), current.title),
-    !current.readOnly && h('form', { noValidate: true, onsubmit: rename },
-      h('label', {}, t('Nom affiché'), input),
-      h('p', { className: 'hint' }, t('Tous ceux qui partagent la feuille voient ce nom. Tes tâches te suivent.')),
-      error,
-      h('button', { type: 'submit', className: 'primary' }, t('Enregistrer'))),
-    h('button', { type: 'button', className: 'link', onclick: () => { closeDialog(); changeIdentity(); } }, t('Ce n\'est pas toi ? Choisir un autre membre')),
-    h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, t('Fermer')))));
-}
-
 // Sans réseau, le nom d'avant est remis : le tableau doit rester lisible.
-function changeIdentity() {
-  const key = userKey(`me.${current.id}`);
+function changeIdentity({ id }) {
+  const key = userKey(`me.${id}`);
   const before = store.get(key);
   store.set(key, null);
-  openBoard(current.id, { ask: true, keep: true }).catch((e) => { store.set(key, before); toast(friendly(e)); });
+  openBoard(id, { ask: true, keep: true }).catch((e) => { store.set(key, before); toast(friendly(e)); });
 }
 
 // Tirer vers le bas pour actualiser.
@@ -1404,8 +1447,9 @@ async function start() {
   }
   const invite = pendingInvite();
   if (invite && inOtherApp) return showOtherApp();
+  api = googleApi(); // avant l'écran d'achat : les changements en attente s'envoient quand même
+  if (await license.check()) return;
   if (!session) return invite ? showInvite() : showWelcome();
-  api = googleApi();
   if (invite) return openInvite();
   const expired = t('Ta connexion a expiré. Reconnecte-toi.');
   const active = store.get(userKey('active'));

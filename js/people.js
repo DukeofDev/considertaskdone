@@ -21,7 +21,7 @@ function invitationCard({ email }, { send, copy }) {
 }
 
 // `sharing` (absent dans la démo) : share(courriel), send(courriel), copy(), resend() et l'`invitation` en cours.
-export function peoplePanel({ names, me, readOnly, save, sharing, redraw, onClose }) {
+export function peoplePanel({ names, me, readOnly, save, sharing, redraw, onClose, onIdentity }) {
   const share = sharing?.share;
   const error = h('p', { className: 'hint error', role: 'alert' });
   const attempt = async (button, job) => {
@@ -80,6 +80,7 @@ export function peoplePanel({ names, me, readOnly, save, sharing, redraw, onClos
     sharing?.invitation && invitationCard(sharing.invitation, sharing),
     h('p', { className: 'hint' }, t('Gardés dans la feuille : tous ceux qui la partagent voient la même liste.')),
     names.length ? h('table', { className: 'people' }, h('tbody', {}, names.map(row))) : h('p', { className: 'hint' }, t('Personne pour le moment.')),
+    onIdentity && h('button', { type: 'button', className: 'link', onclick: onIdentity }, t('Ce n\'est pas toi ? Choisir un autre membre')),
     !readOnly && h('form', { className: 'inlineform', noValidate: true, onsubmit: (e) => { e.preventDefault(); attempt(e.submitter, add); } },
       input, email, h('button', { type: 'submit', className: 'primary' }, t('Ajouter un membre'))),
     !readOnly && share && h('p', { className: 'hint' }, t('Avec un courriel, la feuille est partagée tout de suite ; il reste à envoyer le lien.')),

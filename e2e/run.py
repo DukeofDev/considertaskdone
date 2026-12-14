@@ -108,10 +108,17 @@ def demo(browser, errors):
     expect(page.locator('[data-section="search"] .card')).to_have_count(1)
 
     page.locator('[data-tab="home"]').click()
-    page.locator('#palette').click()
+    css = lambda name: page.evaluate(f"getComputedStyle(document.documentElement).getPropertyValue('--{name}').trim()")
+    assert css('bg') == '#141518'                              # sombre par défaut, même si l'appareil est en clair
+    page.locator('#settings').click()
+    page.locator('#mode').select_option('light')
+    assert css('bg') == '#f4f4f5'
     page.get_by_role('button', name='Framboise').click()
-    expect(page.locator('#themes')).to_be_visible()
-    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#be185d'
+    expect(page.get_by_role('button', name='Framboise')).to_have_attribute('aria-pressed', 'true')
+    assert css('accent') == '#be185d', css('accent')
+    page.locator('#mode').select_option('auto')
+    assert css('bg') == '#f4f4f5'
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
 
     page.locator('#add').click()                               # membres : ajout, renommage, suppression
     page.locator('input[name="Tâche"]').fill('brouillon gardé')
@@ -229,10 +236,21 @@ class FakeGoogle:
         if not self.rights(sid): return reply({'error': {'message': 'The caller does not have permission'}}, 403)
         sheet = self.sheets[sid]
         if req.method == 'GET' and '/values/' not in path:
-            return reply({'properties': {'title': sheet['title']}, 'sheets': [{'properties': {'sheetId': i, 'title': t}} for i, t in enumerate(sheet['tabs'])]})
+            return reply({'properties': {'title': sheet['title']}, 'sheets': [{'properties': {'sheetId': i, 'title': t}} for i, t in enumerate(sheet['tabs'])],
+                          'developerMetadata': sheet.get('meta', [])})
         if req.method == 'POST' and self.rights(sid) != 'writer': return reply({'error': {'message': 'read only'}}, 403)
         if path.endswith(f'{sid}:batchUpdate') and 'updateSpreadsheetProperties' in req.post_data_json['requests'][0]:
             sheet['title'] = req.post_data_json['requests'][0]['updateSpreadsheetProperties']['properties']['title']
+            return reply({})
+        if path.endswith(f'{sid}:batchUpdate') and 'createDeveloperMetadata' in req.post_data_json['requests'][0]:
+            entries = sheet.setdefault('meta', [])
+            entry = req.post_data_json['requests'][0]['createDeveloperMetadata']['developerMetadata']
+            entries.append({**entry, 'metadataId': len(entries) + 1})
+            return reply({})
+        if path.endswith(f'{sid}:batchUpdate') and 'updateDeveloperMetadata' in req.post_data_json['requests'][0]:
+            change = req.post_data_json['requests'][0]['updateDeveloperMetadata']
+            wanted = change['dataFilters'][0]['developerMetadataLookup']['metadataId']
+            next(m for m in sheet['meta'] if m['metadataId'] == wanted).update(change['developerMetadata'])
             return reply({})
         if path.endswith(f'{sid}:batchUpdate'):                        # insertion d'une ligne
             insert, write = req.post_data_json['requests']
@@ -696,11 +714,11 @@ def offline(browser, errors):
     assert len(tasks) == 3 and tasks[1][5] == 'Fait' and tasks[2][1] == 'écrite sans réseau' and tasks[2][0] == 'T-002', tasks
 
     fake.down = True                                                     # sans réseau, « qui je suis » ne perd rien
-    page.locator('#settings').click()
-    page.get_by_role('button', name='Changer mon nom affiché').click()
-    page.get_by_label('Nom affiché').fill('Alexandre')
-    page.get_by_role('button', name='Enregistrer').click()
-    expect(page.locator('#dialog .error')).to_contain_text('Pas de réseau')
+    page.get_by_role('button', name='Membres').click()
+    page.get_by_role('button', name='Renommer Alex').click()
+    page.get_by_label('Nouveau nom de Alex').fill('Alexandre')
+    page.get_by_role('button', name='OK').click()
+    expect(page.locator('#people .error')).to_contain_text('Pas de réseau')
     page.get_by_role('button', name='Choisir un autre membre').click()
     expect(page.locator('#toast')).to_contain_text('Pas de réseau')
     page.reload()
@@ -989,14 +1007,12 @@ def barres_systeme(browser, errors):
     height = page.viewport_size['height']
     box = lambda selector: page.locator(selector).first.bounding_box()
     assert box('#boardname')['y'] >= 40, box('#boardname')
-    assert box('#settings, #palette')['y'] >= 40, box('#palette')
+    assert box('#settings')['y'] >= 40, box('#settings')
     page.evaluate('scrollTo(0, document.body.scrollHeight); 0')
     assert box('#boardname')['y'] >= 40, box('#boardname')          # l'en-tête reste collé sous la barre
     tab, add, tabs = box('#tabs button'), box('#add'), box('#tabs')
     assert tab['y'] + tab['height'] <= height - 30, (tab, height)   # au-dessus de la barre de navigation
     assert add['y'] + add['height'] <= tabs['y'], (add, tabs)
-    page.locator('#palette').click()
-    assert box('#themes')['y'] >= box('header')['y'] + box('header')['height'] - 2, (box('#themes'), box('header'))
     shot(page, 'barres-systeme')
     print('OK  barres d\'Android : en-tête, onglets et bouton hors des barres système')
 
@@ -1078,8 +1094,7 @@ def english(browser, errors):
     opened(page)
     only_english(page, 'google home')
     page.locator('#settings').click()
-    page.get_by_role('button', name='Change my display name').click()
-    only_english(page, 'display name')
+    only_english(page, 'settings')
     page.locator('#dialog').get_by_role('button', name='Close').click()
     page.locator('#add').click()
     page.locator('input[name="Tâche"]').fill('Call the garage')
@@ -1160,7 +1175,7 @@ WIDGET = """window.__widget = [];
 window.Capacitor.Plugins.Widget = { update: async (o) => { window.__widget.push(o.state); },
   addListener: async (name, fn) => { window.__tap = fn;
   const early = localStorage.getItem('__early');   // toucher gardé par Android pendant que l'appli démarre
-  if (early) { localStorage.removeItem('__early'); setTimeout(() => fn({ name: early }), 0); } } };"""
+  if (early) { localStorage.removeItem('__early'); setTimeout(() => fn(early.startsWith('{') ? JSON.parse(early) : { name: early }), 0); } } };"""
 
 def widget(browser, errors):
     fake = FakeGoogle()
@@ -1204,6 +1219,78 @@ def widget(browser, errors):
     expect(page.locator('#signin')).to_be_visible()
     assert page.evaluate('window.__widget.at(-1)') == ''      # plus rien à l'écran d'accueil après déconnexion
     print('OK  widget Android : tâches envoyées, boutons et lignes ouvrent l\'appli au bon endroit, vidé à la déconnexion')
+
+# Texte venu d'une autre appli et raccourcis de l'icône : le même chemin que le widget.
+def partage_texte(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    page.add_init_script(ANDROID + WIDGET)
+    share = lambda text, subject='': page.evaluate('([text, subject]) => window.__tap({ name: "share", text, subject })', [text, subject])
+    later = lambda action: page.evaluate('a => localStorage.setItem("__early", JSON.stringify(a))', action)   # avant que la page écoute
+    title, form = page.locator('#dialog input[name="Tâche"]'), page.locator('#dialog')
+    close = lambda: form.get_by_role('button', name='Fermer').click()
+
+    later({'name': 'share', 'text': 'appeler le garage demain à 10h'})   # appli fermée, personne de connecté
+    page.reload()
+    expect(page.locator('#signin')).to_be_visible()
+    expect(form).to_be_hidden()
+    page.locator('#signin').click()
+    expect(page.locator('#create')).to_be_visible()                      # connecté, mais aucun tableau
+    expect(form).to_be_hidden()
+    page.locator('#create').click()
+    expect(title).to_have_value('appeler le garage')                     # analysé comme une dictée
+    expect(page.locator('input[name="time"]')).to_have_value('10:00')
+    expect(page.locator('.chips')).to_contain_text("Voici ce que j'ai compris")
+    rows = lambda: fake.sheets['feuille1']['tabs']['Tâches'][1:]
+    page.wait_for_timeout(300)
+    assert rows() == [], rows()                                          # rien sans confirmation
+    shot(page, 'partage-phrase')
+    confirme(page)
+    form.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text('Ajoutée : T-001')
+    assert [r[1] for r in rows()] == ['appeler le garage']
+
+    share('Épicerie\n- lait\n- <img src=x onerror=alert(1)>')         # plusieurs lignes, déjà ouverte
+    expect(title).to_have_value('Épicerie')
+    expect(page.locator('textarea[name="Description"]')).to_be_visible()  # ce qui sera gardé se voit
+    expect(page.locator('textarea[name="Description"]')).to_have_value('Épicerie\n- lait\n- <img src=x onerror=alert(1)>')
+    expect(page.locator('.chips')).to_be_empty()
+    shot(page, 'partage-lignes')
+
+    share('https://exemple.test/recette', 'Tarte aux pommes')            # remplace le formulaire ouvert
+    expect(title).to_have_value('Tarte aux pommes')
+    expect(page.locator('input[name="Lien"]')).to_have_value('https://exemple.test/recette')
+    expect(page.locator('input[name="Lien"]')).to_be_visible()
+    close()
+
+    share('')                                                            # rien de reçu : formulaire vide
+    expect(title).to_have_value('')
+    close()
+    assert len(rows()) == 1, rows()
+
+    page.get_by_role('button', name='Membres').click()                   # fenêtre par-dessus : refermée
+    page.evaluate("window.__tap({ name: 'add' })")                       # raccourci « Nouvelle tâche »
+    expect(page.locator('#people')).to_be_hidden()
+    expect(title).to_be_visible()
+    close()
+
+    later({'name': 'dictate'})                                           # raccourci « Dictée », appli fermée
+    page.add_init_script("window.__said = 'acheter du pain'")
+    page.reload()
+    expect(title).to_have_value('acheter du pain')
+    close()
+
+    fake.sheets['feuille1']['access']['alex@exemple.test'] = 'reader'    # lecture seule
+    page.reload()
+    expect(page.locator('.banner', has_text='Lecture seule')).to_be_visible()
+    for action in ({'name': 'add'}, {'name': 'dictate'}, {'name': 'share', 'text': 'non'}):
+        page.locator('#toast').evaluate('el => { el.hidden = true; }')
+        page.evaluate('a => window.__tap(a)', action)
+        expect(page.locator('#toast')).to_contain_text('Lecture seule')
+        expect(form).to_be_hidden()
+    assert len(rows()) == 1, rows()
+    print('OK  texte partagé et raccourcis : formulaire prérempli, jamais enregistré seul ; fermée, non connectée, sans tableau, lecture seule')
 
 HOST = """if (location.pathname.endsWith('widget.html')) window.WidgetHost = {
   input: () => localStorage.getItem('__input'), done: (out) => { window.__done = JSON.parse(out); } };"""
@@ -1324,6 +1411,149 @@ def arriere_plan(browser, errors):
     out = background(('T-002', 'done'))
     assert row('T-002')[5] == 'À faire' and out['state'] is None and out['pending'] == 0, out
     print('OK  widget en arrière-plan : fait, annulé, reporté, pris, hors ligne puis envoyé, conflit, jeton refusé')
+
+# Faux module Android de l'essai et de l'achat : mêmes réponses que LicensePlugin.java, gardées d'un rechargement à l'autre.
+LICENSE = """(() => {
+  const DAY = 86400000;
+  const read = () => JSON.parse(localStorage.getItem('__license') || 'null');
+  const write = (s) => localStorage.setItem('__license', JSON.stringify(s));
+  if (!read()) write({ start: Date.now() - 10 * DAY, sheet: {}, owned: false, pending: false, email: '' });
+  window.__license = { set: (change) => write({ ...read(), ...change }), buy: 'owned', opened: [] };
+  window.__notes = [];
+  const listeners = [];
+  const answer = (data = {}) => {
+    const s = read();
+    if ('email' in data) s.email = data.email;
+    if (data.sheetStart) s.sheet[data.email] = Math.min(s.sheet[data.email] || Infinity, data.sheetStart);
+    write(s);
+    const start = Math.min(s.start, s.sheet[s.email] || Infinity);
+    const state = s.owned ? 'owned' : Date.now() >= start + 30 * DAY ? 'expired' : 'trial';
+    return { enforced: true, state, start, end: start + 30 * DAY, daysLeft: Math.max(0, Math.ceil((start + 30 * DAY - Date.now()) / DAY)),
+      owned: s.owned, pending: s.pending, price: '2,99 $', regularPrice: '12,99 $', play: true };
+  };
+  window.__license.change = (change) => { window.__license.set(change); for (const fn of listeners) fn(answer()); };
+  window.Capacitor.Plugins.License = {
+    status: async (data) => answer(data), refresh: async (data) => answer(data),
+    buy: async () => { setTimeout(() => window.__license.change({ [window.__license.buy]: true }), 20); return answer(); },
+    openWeb: async ({ url }) => { window.__license.opened.push(url); return { opened: true }; },
+    addListener: (name, fn) => listeners.push(fn),
+  };
+  window.Capacitor.Plugins.LocalNotifications = {
+    checkPermissions: async () => ({ display: 'granted' }),
+    getPending: async () => ({ notifications: window.__notes }),
+    schedule: async ({ notifications }) => { window.__notes.push(...notifications); },
+    cancel: async ({ notifications }) => { window.__notes = window.__notes.filter((n) => !notifications.some((c) => c.id === n.id)); },
+  };
+})();"""
+
+def essai(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    page.add_init_script(ANDROID + LICENSE)
+    page.reload()
+    day = 86400000
+    now = lambda: page.evaluate('Date.now()')
+    license = lambda change: page.evaluate('(c) => window.__license.set(c)', change)
+    change = lambda values: page.evaluate('(c) => window.__license.change(c)', values)
+    notices = lambda: page.evaluate("window.__notes.filter((n) => n.extra.app === 'considertaskdone-essai').length")
+    paywall = page.locator('.welcome .paywall')
+
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    sheet = fake.sheets['feuille1']
+    for _ in range(50):                                        # sa date d'essai, cachée dans la feuille
+        if sheet.get('meta'): break
+        page.wait_for_timeout(100)
+    [entry] = sheet['meta']
+    assert entry['metadataKey'] == 'essai:alex@exemple.test' and entry['visibility'] == 'PROJECT', entry
+    assert list(sheet['tabs']) == ['Tâches', 'Schéma'], list(sheet['tabs'])       # le modèle de la feuille ne change pas
+    expect(page.locator('.banner.trial')).to_have_count(0)    # 20 jours : rien sur l'accueil
+    assert notices() == 2
+    add(page, 'avant la fin', 'T-001')
+
+    page.locator('#settings').click()                          # acheter avant la fin reste possible
+    expect(page.locator('#dialog')).to_contain_text('encore 20 jours')
+    page.locator('#license').click()
+    expect(page.locator('#dialog #unlock')).to_have_text('Débloquer · 2,99 $')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    expect(page.locator('#dialog')).to_be_hidden()
+
+    license({'start': now() - 27 * day})
+    page.reload()
+    opened(page)
+    expect(page.locator('.banner.trial')).to_contain_text('encore 3 jours')
+    shot(page, 'essai-fin-proche')
+
+    fake.down = True                                           # un ajout hors ligne, pas encore envoyé
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill('écrite hors ligne')
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text("Gardée sur l'appareil")
+    fake.down = False
+    # Réinstallation : le téléphone repart à zéro, la feuille se souvient d'il y a 40 jours.
+    sheet['meta'][0]['metadataValue'] = datetime.fromtimestamp(now() / 1000 - 40 * 86400).astimezone().isoformat()
+    license({'start': now(), 'sheet': {}})
+    page.reload()
+    expect(paywall.locator('h1')).to_have_text("Ton mois d'essai est terminé")
+    for hidden in ('#tabs', '#add', '#settings', '#refresh'):
+        expect(page.locator(hidden)).to_be_hidden()
+    expect(page.locator('.card')).to_have_count(0)
+    expect(page.locator('#unlock')).to_have_text('Débloquer · 2,99 $')
+    expect(paywall).to_contain_text('prix courant : 12,99 $')
+    expect(paywall).to_contain_text('app.considertaskdone.com')
+    for _ in range(50):                                        # les données ne sont pas prises en otage
+        if any(r[1] == 'écrite hors ligne' for r in sheet['tabs']['Tâches'][1:]): break
+        page.wait_for_timeout(100)
+    assert [r[1] for r in sheet['tabs']['Tâches'][1:]] == ['avant la fin', 'écrite hors ligne'], sheet['tabs']['Tâches']
+    assert notices() == 0
+    page.locator('#openweb').click()
+    page.wait_for_timeout(100)
+    assert page.evaluate('window.__license.opened') == [SITE]
+    shot(page, 'achat')
+
+    fake.down = True                                           # sans réseau : toujours l'écran d'achat
+    page.reload()
+    expect(paywall.locator('h1')).to_be_visible()
+    fake.down = False
+    page.locator('#restore').click()
+    expect(page.locator('#toast')).to_contain_text('Aucun achat trouvé')
+
+    page.evaluate("window.__license.buy = 'pending'")          # paiement en attente
+    page.locator('#unlock').click()
+    expect(paywall).to_contain_text('Achat en attente')
+    expect(page.locator('#unlock')).to_be_disabled()
+    change({'pending': False, 'owned': True})                  # confirmé par Google Play
+    opened(page)
+    expect(page.locator('#toast')).to_contain_text('débloquée')
+    expect(page.locator('.banner.trial')).to_have_count(0)
+    page.locator('#settings').click()
+    expect(page.locator('#dialog')).to_contain_text('Appli débloquée')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    page.reload()                                              # l'achat est gardé
+    opened(page)
+
+    change({'owned': False})                                   # remboursé
+    expect(paywall.locator('h1')).to_be_visible()
+    change({'owned': True})
+    opened(page)
+
+    dark = visitor(browser, errors, FakeGoogle(), dark=True, lang='en-US')
+    dark.add_init_script(ANDROID + LICENSE + "window.__license.set({ start: Date.now() - 31 * 86400000 });")
+    dark.reload()
+    expect(dark.locator('.paywall h1')).to_have_text('Your one-month trial has ended')   # même sans connexion
+    only_english(dark, 'paywall')
+    shot(dark, 'achat-sombre-anglais')
+
+    web = visitor(browser, errors, FakeGoogle())               # le site : gratuit, rien de tout ça
+    web.locator('#signin').click()
+    web.locator('#create').click()
+    opened(web)
+    web.locator('#settings').click()
+    expect(web.locator('#license')).to_have_count(0)
+    expect(web.locator('.paywall, .banner.trial')).to_have_count(0)
+    print('OK  essai et achat : date par personne dans la feuille, écran d\'achat, attente, remboursement, web libre')
 
 def invitation_android(browser, errors):
     fake = FakeGoogle()
@@ -1736,6 +1966,162 @@ def multi_android(browser, errors):
     eventually("JSON.parse(localStorage.getItem('fauxAlarmes') || '[]').length", lambda n: n == 0)
     print('OK  plusieurs tableaux (Android) : alarmes, widget, gestes sans écran dans la bonne feuille, partage retiré')
 
+def multi_essai(browser, errors):
+    """Appli Android, deux tableaux : essai, texte partagé, « Ce n'est pas toi ? » et écran d'achat."""
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    page.add_init_script(ANDROID + WIDGET + LICENSE)
+    page.reload()
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    second_board(page)
+    first, second = 'ConsiderTaskDone', 'ConsiderTaskDone 2'
+    day = 86400000
+    now = lambda: page.evaluate('Date.now()')
+    license = lambda change: page.evaluate('(c) => window.__license.set(c)', change)
+    change = lambda values: page.evaluate('(c) => window.__license.change(c)', values)
+    date = lambda days: page.evaluate('(n) => new Date(Date.now() + n * 86400000).toLocaleDateString("sv")', days)
+    def eventually(script, ok):
+        for _ in range(60):
+            found = page.evaluate(script) if isinstance(script, str) else script()
+            if ok(found): return found
+            page.wait_for_timeout(100)
+        raise AssertionError(found)
+    trial_dates = lambda: [m['metadataValue'][:10] for sid in ('feuille1', 'feuille2') for m in fake.sheets[sid].get('meta', [])]
+    eventually(trial_dates, lambda d: len(d) == 2)                                  # la date d'essai : dans chaque feuille
+    before = trial_dates()
+
+    license({'start': now() - 28 * day})                                            # il reste deux jours d'essai
+    page.reload()
+    expect(page.locator('.banner.trial')).to_contain_text('encore 2 jours')
+    eventually(trial_dates, lambda d: len(d) == 2 and d[0] == d[1] < before[0])
+    expect(page.locator('.sheetbar button')).to_have_count(3)
+    for board, n in ((first, 1), (second, 2)):
+        add_in(page, board, f'avant la fin {n}', date=date(1))
+        add_in(page, board, f'après la fin {n}', date=date(5))
+    alarms = """window.__notes.filter((n) => n.extra.app === 'considertaskdone').map((n) => n.extra.board + ' ' + n.title).sort()"""
+    bounded = lambda f: set(f) == {'feuille1 avant la fin 1', 'feuille2 avant la fin 2'}
+    eventually(alarms, bounded)                                                     # la fin de l'essai borne les deux tableaux
+    page.wait_for_timeout(500)
+    assert bounded(page.evaluate(alarms)), page.evaluate(alarms)
+
+    share = lambda text: page.evaluate('(text) => window.__tap({ name: "share", text, subject: "" })', text)
+    title, form = page.locator('#dialog input[name="Tâche"]'), page.locator('#dialog')
+    target = page.locator('select[name="tableau"]')
+    close = lambda: form.get_by_role('button', name='Fermer').click()
+    share('Liste\n- un')                                                             # « Tous » : le tableau du dernier ajout
+    expect(target).to_have_value('feuille2')
+    close()
+    page.locator('.sheetbar button[data-sheet="feuille1"]').click()                  # un tableau choisi : celui-là
+    share('Épicerie\n- lait')
+    expect(target).to_have_value('feuille1')
+    expect(title).to_have_value('Épicerie')
+    page.wait_for_timeout(400)
+    shot(page, 'multi-partage')
+    form.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text(f'Ajoutée dans « {first} »')
+    assert rows(fake, 'feuille1')[-1][1] == 'Épicerie' and len(rows(fake, 'feuille2')) == 2, fake.sheets
+    page.locator('.sheetbar button', has_text='Tous').click()
+
+    page.locator('#settings').click()                                                # offre d'achat ouverte, puis un partage
+    page.locator('#license').click()
+    expect(page.locator('#dialog #unlock')).to_be_visible()
+    share('pendant\nl\'offre')
+    change({'pending': False})                                                        # des nouvelles de Google Play
+    page.wait_for_timeout(300)
+    expect(title).to_have_value('pendant')
+    close()
+    change({'owned': True})                                                           # acheté avant la fin : le bandeau part
+    expect(page.locator('.banner.trial')).to_have_count(0)
+    change({'owned': False})
+    page.reload()
+    expect(page.locator('.banner.trial')).to_contain_text('encore 2 jours')
+    eventually(alarms, bounded)
+
+    def members_of(board):
+        page.get_by_role('button', name='Membres').click()
+        page.locator('#dialog .boardcard', has_text=re.compile(f'^{board}$')).click()
+    members_of(second)                                                                # pas derrière Membres
+    expect(page.locator('#people')).to_be_visible()
+    share('par-dessus')
+    expect(page.locator('#people')).to_be_hidden()
+    expect(title).to_be_visible()
+    close()
+
+    # « Ce n'est pas toi ? » vise le tableau dont on regarde les membres, pas l'autre.
+    page.locator('.sheetbar button[data-sheet="feuille1"]').click()
+    page.locator('.sheetbar button', has_text='Tous').click()
+    members_of(second)
+    page.locator('#people').get_by_role('button', name='Choisir un autre membre').click()
+    page.locator('select[name="known"]').select_option(label='Autre nom')
+    page.locator('input[name="other"]').fill('Robin')
+    page.locator('#identity').click()
+    expect(page.locator('.sheetbar button')).to_have_count(3)
+    mine = lambda sid: page.evaluate(f"JSON.parse(localStorage.getItem('tp.me.{sid}.alex@exemple.test'))")
+    assert (mine('feuille1'), mine('feuille2')) == ('Alex', 'Robin'), (mine('feuille1'), mine('feuille2'))
+    people = lambda sid: next(r for r in fake.sheets[sid]['tabs']['Schéma'] if r[:2] == ['Tâches', 'Assigné à'])[5]
+    assert 'Robin' in people('feuille2') and 'Robin' not in people('feuille1'), (people('feuille1'), people('feuille2'))
+    eventually(alarms, lambda f: f == ['feuille1 avant la fin 1'])                    # dans le 2e, c'est Robin qui sonne
+    members_of(second)
+    page.locator('#people').get_by_role('button', name='Choisir un autre membre').click()
+    page.locator('select[name="known"]').select_option('Alex')
+    page.locator('#identity').click()
+    expect(page.locator('.sheetbar button')).to_have_count(3)
+    eventually(alarms, bounded)
+
+    fake.down = True                                                                  # un ajout du 2e tableau pas encore envoyé
+    page.locator('#add').click()
+    target.select_option(label=second)
+    title.fill('écrite hors ligne')
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text("Gardée sur l'appareil")
+    fake.down = False
+    change({'start': now() - 31 * day})                                               # l'essai finit, les deux tableaux ouverts
+    expect(page.locator('.paywall h1')).to_be_visible()
+    eventually(lambda: [r[1] for r in rows(fake, 'feuille2')], lambda r: 'écrite hors ligne' in r)
+    eventually(alarms, lambda f: not f)
+    share('après\nla fin')
+    page.evaluate("window.__tap({ name: 'open', taskId: 'feuille2|T-001' })")
+    page.evaluate("window.__tap({ name: 'share', text: 'après\\nla fin' })")            # le dernier geste attend
+    page.wait_for_timeout(800)
+    expect(page.locator('.paywall h1')).to_be_visible()
+    expect(form).to_be_hidden()
+    for hidden in ('#tabs', '#add', '#settings', '#refresh', '.sheetbar', '.card'):
+        expect(page.locator(hidden).first).to_be_hidden()
+    change({'owned': True})                                                           # débloquée : les deux reviennent
+    expect(title).to_have_value('après')
+    expect(target).to_be_visible()
+    close()
+    expect(page.locator('.sheetbar button')).to_have_count(3)
+    expect(page.locator('.banner.trial')).to_have_count(0)
+    eventually(alarms, lambda f: {'feuille1 après la fin 1', 'feuille2 après la fin 2'} <= set(f))
+
+    fake.sheets['feuille1']['access']['alex@exemple.test'] = 'reader'                 # un tableau en lecture seule
+    page.reload()
+    expect(page.locator('.banner', has_text=f'Lecture seule : « {first} »')).to_be_visible()
+    page.locator('.sheetbar button[data-sheet="feuille1"]').click()
+    share('ailleurs')                                                                 # le texte n'est pas perdu : l'autre, montré
+    expect(title).to_have_value('ailleurs')
+    assert target.locator('option').all_inner_texts() == [second]
+    close()
+    fake.sheets['feuille2']['access']['alex@exemple.test'] = 'reader'                 # les deux
+    page.reload()
+    page.locator('.sheetbar button', has_text='Tous').click()
+    expect(page.locator('.banner', has_text=f'« {first} », « {second} »')).to_be_visible()
+    share('non')
+    expect(page.locator('#toast')).to_contain_text('Lecture seule')
+    expect(form).to_be_hidden()
+
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Se déconnecter').click()
+    expect(page.locator('#signin')).to_be_visible()
+    page.locator('#signin').click()                                                   # reconnexion : le tableau, avec son en-tête
+    expect(page.locator('.sheetbar button')).to_have_count(3)
+    expect(page.locator('#settings')).to_be_visible()
+    print('OK  plusieurs tableaux (Android) : essai, texte partagé, autre membre, écran d\'achat, lecture seule')
+
 def bulle(page, sujet):
     """Le petit « ? » ouvre un guide animé ; « Compris » le ferme sans rien perdre."""
     page.get_by_role('button', name=f'Comment ça marche : {sujet}').click()
@@ -1894,15 +2280,13 @@ def accueil(browser, errors):
         shot(page, f'accueil-{theme}')
         page.locator('#settings').click()
         reglages = page.locator('#dialog')
-        for parti in ['Membres', 'Aide', 'Changer de tableau', 'Changer qui je suis']:
+        for parti in ['Membres', 'Aide', 'Changer de tableau', 'Changer qui je suis', 'Changer mon nom affiché']:
             expect(reglages.get_by_role('button', name=parti, exact=True)).to_have_count(0)
         expect(reglages.locator('a[href*="docs.google.com"]')).to_have_count(0)
         expect(reglages).not_to_contain_text('feuille Google')
+        expect(reglages).not_to_contain_text('tu es «')
         page.wait_for_timeout(500)
         shot(page, f'reglages-{theme}')
-        reglages.get_by_role('button', name='Changer mon nom affiché').click()
-        page.wait_for_timeout(500)
-        shot(page, f'nom-{theme}')
         reglages.get_by_role('button', name='Fermer').click()
         page.get_by_role('button', name='Aide', exact=True).click()
         page.wait_for_timeout(1900)
@@ -1914,37 +2298,30 @@ def accueil(browser, errors):
     page.locator('.boardcard', has_text='ConsiderTaskDone').click()
     opened(page)
 
-    # Changer mon nom affiché : un vrai renommage, les tâches suivent.
+    # Se renommer (dans Membres) : les tâches suivent.
     tabs = fake.sheets['feuille1']['tabs']
     people = lambda: next(r for r in tabs['Schéma'] if r[:2] == ['Tâches', 'Assigné à'])[5]
     def ouvrir():
-        page.locator('#settings').click()
-        page.locator('#dialog').get_by_role('button', name='Changer mon nom affiché').click()
-    page.get_by_role('button', name='Membres').click()
+        page.get_by_role('button', name='Membres').click()
+    ouvrir()
     page.locator('#newperson').fill('Robin')
     page.get_by_role('button', name='Ajouter un membre').click()
     expect(page.locator('.people tr[data-name="Robin"]')).to_be_visible()
-    page.locator('#people').get_by_role('button', name='Terminé').click()
-    ouvrir()
-    nom = page.get_by_label('Nom affiché')
-    expect(nom).to_have_value('Alex')
-    nom.fill('robin')
-    page.get_by_role('button', name='Enregistrer').click()
-    expect(page.locator('#dialog .error')).to_contain_text('déjà')
-    nom.fill('Alexandre')
+    page.get_by_role('button', name='Renommer Alex').click()
+    page.get_by_label('Nouveau nom de Alex').fill('robin')
+    page.get_by_role('button', name='OK').click()
+    expect(page.locator('#people .error')).to_contain_text('déjà')
+    page.get_by_label('Nouveau nom de Alex').fill('Alexandre')
     row = next(r for r in tabs['Schéma'] if r[:2] == ['Tâches', 'Assigné à'])
     row[5] = 'Non assigné, Zoé, Alex, Robin'                   # entre-temps, la liste a changé ailleurs
-    page.get_by_role('button', name='Enregistrer').click()
-    expect(page.locator('#toast')).to_contain_text('« Alexandre »')
-    expect(page.locator('#dialog')).to_be_hidden()
+    page.get_by_role('button', name='OK').click()
+    expect(page.locator('.people tr[data-name="Alexandre"] .me')).to_be_visible()
+    page.locator('#people').get_by_role('button', name='Terminé').click()
     assert people() == 'Non assigné, Zoé, Alexandre, Robin', people()
     assert tabs['Tâches'][1][3] == 'Alexandre', tabs['Tâches'][1]
     expect(page.locator('[data-section="mine"] .card', has_text='garage')).to_have_count(1)
     page.reload()
     opened(page)
-    page.locator('#settings').click()
-    expect(page.locator('#dialog')).to_contain_text('tu es « Alexandre »')
-    page.locator('#dialog').get_by_role('button', name='Fermer').click()
 
     # Choisir un autre membre : même si le prénom Google correspond à un membre, on le demande.
     ouvrir()
@@ -1967,7 +2344,7 @@ def accueil(browser, errors):
     page.reload()
     expect(page.locator('.banner')).to_contain_text('Lecture seule')
     ouvrir()
-    expect(page.get_by_label('Nom affiché')).to_have_count(0)
+    expect(page.get_by_role('button', name='Renommer Alexandre')).to_have_count(0)
     expect(page.get_by_role('button', name='Choisir un autre membre')).to_be_visible()
     print('OK  accueil : membres, tableaux et aide à portée ; nom affiché renommé ou autre membre choisi')
 
@@ -1993,11 +2370,14 @@ with sync_playwright() as p:
     english(browser, errors)
     frictions(browser, errors)
     widget(browser, errors)
+    partage_texte(browser, errors)
+    essai(browser, errors)
     invitation_android(browser, errors)
     confirmation(browser, errors)
     arriere_plan(browser, errors)
     multi(browser, errors)
     multi_android(browser, errors)
+    multi_essai(browser, errors)
     aide(browser, errors)
     grand_ecran(browser, errors)
     accueil(browser, errors)
