@@ -245,6 +245,7 @@ export default {
   "gestes": "gestures",
   "Glisser tes tâches": "Swiping your tasks",
   "Appeler le garage": "Call the garage",
+  "Un toucher court sur une tâche : c'est fait.": "A short tap on a task: done.",
   "Glisse vers la gauche : c'est fait.": "Swipe left: done.",
   "Glisse vers la droite : remis à demain.": "Swipe right: moved to tomorrow.",
   "non assigné": "unassigned",
