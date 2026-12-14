@@ -2283,6 +2283,29 @@ def grand_ecran(browser, errors):
     shot(page, 'pc-toutes')
     print('OK  grand écran : colonnes sur PC, une seule sur téléphone')
 
+
+def environnement_dev(browser, errors):
+    """Version « dev » : la feuille est créée marquée [dev] ; une feuille sans la marque est refusée."""
+    source = (ROOT / 'js/env.js').read_text().replace("const BUILT = '';", "const BUILT = 'dev';")
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('**/js/env.js', lambda r: r.fulfill(content_type='text/javascript', body=source))
+    page.reload()
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    expect(page.locator('[data-section="mine"]')).to_be_visible()
+    expect(page.locator('#boardname')).to_have_text('ConsiderTaskDone [dev]')
+    assert fake.sheets['feuille1']['title'] == 'ConsiderTaskDone [dev]', fake.sheets['feuille1']
+    fake.sheets['feuille1']['title'] = 'Famille'
+    autre = visitor(browser, errors, fake)
+    autre.route('**/js/env.js', lambda r: r.fulfill(content_type='text/javascript', body=source))
+    autre.reload()
+    autre.locator('#signin').click()
+    autre.evaluate("window.__pick = 'feuille1'")
+    autre.locator('#pick').click()
+    expect(autre.locator('#toast')).to_contain_text('[dev]')
+    print('OK  environnement dev : feuille marquée à la création, feuille sans marque refusée')
+
 def accueil(browser, errors):
     page = new_page(browser, errors)
     page.goto(URL + '?demo')
@@ -2415,6 +2438,7 @@ with sync_playwright() as p:
     aide(browser, errors)
     grand_ecran(browser, errors)
     accueil(browser, errors)
+    environnement_dev(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.

@@ -2,9 +2,10 @@
 // Chaque personne reflète SES tâches ouvertes et datées dans son agenda « ConsiderTaskDone ».
 import { isOpen } from './actions.js';
 import { t } from './i18n.js';
+import { ENV, tagTitle } from './env.js';
 
-export const MARKER = '[considertaskdone-miroir]';
-const calendar = () => ({ summary: 'ConsiderTaskDone', description: t('Miroir de ConsiderTaskDone. Ne pas renommer ce repère : {marker}', { marker: MARKER }) });
+export const MARKER = ENV ? `[considertaskdone-miroir-${ENV}]` : '[considertaskdone-miroir]';
+const calendar = () => ({ summary: tagTitle('ConsiderTaskDone'), description: t('Miroir de ConsiderTaskDone. Ne pas renommer ce repère : {marker}', { marker: MARKER }) });
 const notice = () => t('Géré par l\'appli — pour modifier, ouvre la tâche dans l\'appli ; les changements faits ici seront remplacés.');
 const UNITS = { sem: 10080, jou: 1440, h: 60, min: 1 };
 

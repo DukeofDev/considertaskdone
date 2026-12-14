@@ -369,6 +369,7 @@ export default {
   "Tu peux seulement lire cette feuille : son nom n'a pas changé.": "You can only read this sheet: its name has not changed.",
   "Ta connexion Google a expiré. Reconnecte-toi, puis réessaie.": "Your Google session has expired. Sign in again, then retry.",
   "Pas de réseau : le nom n'a pas changé.": "No network: the name has not changed.",
+  "Version d'essai : seules les feuilles dont le nom finit par [{env}] s'ouvrent ici.": "Test version: only sheets whose name ends with [{env}] open here.",
   "Le nom n'a pas changé. {reason}": "The name has not changed. {reason}",
   "Le tableau s'appelle maintenant « {board} »": "The board is now called “{board}”",
   "Modifier le tableau": "Edit board",

@@ -14,6 +14,7 @@ const FILES = [
   './js/dom.js',
   './js/effects.js',
   './js/en.js',
+  './js/env.js',
   './js/form.js',
   './js/google.js',
   './js/guide.js',

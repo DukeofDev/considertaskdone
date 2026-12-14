@@ -1,4 +1,5 @@
 import config from './config.js';
+import { ENV, siteFor, allowedTitle, tagTitle } from './env.js';
 import { h, select, option, store } from './dom.js';
 import { card, when } from './card.js';
 import { taskForm } from './form.js';
@@ -36,7 +37,7 @@ const configured = Boolean(config.clientId && config.apiKey && config.appId);
 const $ = (id) => document.getElementById(id);
 
 const inApp = () => Boolean(window.Capacitor?.isNativePlatform?.());
-const site = config.site ?? `${location.origin}${location.pathname}`;
+const site = siteFor(ENV, config.site ?? `${location.origin}${location.pathname}`);
 
 // Lien d'invitation : gardé jusqu'à l'ouverture du tableau, même à travers la connexion.
 const invited = inviteFrom(location.search);
@@ -983,7 +984,8 @@ function editBoard(entry) {
   const rename = async (e) => {
     e.preventDefault();
     const button = e.submitter;
-    const title = input.value.trim().replace(/\s+/g, ' ');
+    let title = input.value.trim().replace(/\s+/g, ' ');
+    if (title) title = tagTitle(title);
     error.textContent = '';
     if (!title) error.textContent = t('Écris un nom.');
     else if (title === entry.title) return closeDialog();
@@ -1046,8 +1048,8 @@ async function removeBoard(id) {
 function newTitle() {
   const taken = new Set(known().map((b) => b.title));
   let title = 'ConsiderTaskDone';
-  for (let n = 2; taken.has(title); n++) title = `ConsiderTaskDone ${n}`;
-  return title;
+  for (let n = 2; taken.has(tagTitle(title)); n++) title = `ConsiderTaskDone ${n}`;
+  return tagTitle(title);
 }
 
 // La vue d'ensemble, depuis la liste.
@@ -1085,7 +1087,7 @@ function showBoards() {
 
 // Sans le sélecteur web de Google : la liste des feuilles que l'appli peut voir, et la fenêtre d'Android pour les autres.
 async function chooseSheet() {
-  const sheets = await google_.listSheets(await token());
+  const sheets = (await google_.listSheets(await token())).filter((sheet) => allowedTitle(sheet.title));
   return new Promise((resolve) => {
     const answer = (sheet) => { resolve(sheet); closeDialog(); };
     const search = async () => {
@@ -1382,6 +1384,7 @@ async function openBoard(id, { ask = false, joining = null, keep = false } = {})
   }
 
   const info = await api.info(id);
+  if (!demo && !allowedTitle(info.title)) throw new Error(t('Version d\'essai : seules les feuilles dont le nom finit par [{env}] s\'ouvrent ici.', { env: ENV }));
   const data = await candidate.load(); // vérifie les colonnes avant de retenir la feuille
   const names = data.choices['Assigné à'].filter((n) => n !== UNASSIGNED);
   // Un nom retiré de la liste ailleurs n'est pas rajouté en silence : on redemande.
