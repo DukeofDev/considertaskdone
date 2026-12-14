@@ -1,7 +1,7 @@
 // Garde la page sur l'appareil pour l'ouvrir sans réseau. Réseau d'abord : en ligne, rien ne vieillit.
 const CACHE = 'taches-v1';
 const FILES = [
-  './', './index.html', './css/style.css', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './manifest.webmanifest',
+  './', './index.html', './css/style.css', './css/inter.woff2', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './manifest.webmanifest',
   './js/actions.js',
   './js/alarms.js',
   './js/app.js',
@@ -18,6 +18,7 @@ const FILES = [
   './js/guide.js',
   './js/help.js',
   './js/i18n.js',
+  './js/icons.js',
   './js/interpret.js',
   './js/invite.js',
   './js/join.js',
@@ -33,6 +34,7 @@ const FILES = [
   './js/sheets.js',
   './js/store.js',
   './js/themes.js',
+  './js/ui.js',
   './js/views.js',
   './js/widget.js',
 ];

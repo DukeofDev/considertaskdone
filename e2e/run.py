@@ -115,7 +115,7 @@ def demo(browser, errors):
 
     page.locator('#add').click()                               # membres : ajout, renommage, suppression
     page.locator('input[name="Tâche"]').fill('brouillon gardé')
-    page.locator('#dialog').get_by_role('button', name='👥 Membres').click()
+    page.locator('#dialog').get_by_role('button', name='Membres').click()
     page.locator('#newperson').fill('Robin')
     page.get_by_role('button', name='Ajouter un membre').click()
     expect(page.locator('.people tr[data-name="Robin"]')).to_be_visible()
@@ -405,7 +405,7 @@ def partage(browser, errors):
     alex.locator('#signin').click()
     alex.locator('#create').click()
     opened(alex)
-    alex.get_by_role('button', name='👥 Membres').click()
+    alex.get_by_role('button', name='Membres').click()
     card_ = alex.locator('#people .invitation')
     expect(card_).to_have_count(0)
     fake.share_denied = True                                   # Google refuse : rien n'est ajouté
@@ -452,7 +452,7 @@ def partage(browser, errors):
     expect(card_).to_contain_text('robin@exemple.test')
     assert len(fake.shares) == 2
     alex.get_by_role('button', name='Terminé').click()
-    alex.get_by_role('button', name='👥 Membres').click()      # plus tard : renvoyer le lien, sans repartager
+    alex.get_by_role('button', name='Membres').click()      # plus tard : renvoyer le lien, sans repartager
     expect(card_).to_have_count(0)
     alex.get_by_role('button', name='Renvoyer le lien').click()
     expect(card_.get_by_role('button', name="Envoyer l'invitation")).to_be_visible()
@@ -1048,7 +1048,7 @@ def english(browser, errors):
     only_english(page, 'search')
     page.locator('[data-tab="home"]').click()
 
-    page.get_by_role('button', name='👥 Members').click()
+    page.get_by_role('button', name='Members').click()
     only_english(page, 'members')
     page.get_by_role('button', name='Finished').click()
     page.get_by_role('button', name='Help', exact=True).click()
@@ -1345,7 +1345,7 @@ def invitation_android(browser, errors):
     page.locator('#dialog .joined').get_by_role('button', name='Voir les tâches').click()
     expect(page.locator('#boardname')).to_have_text('Maison')
 
-    page.get_by_role('button', name='👥 Membres').click()      # inviter depuis l'appli : partage du téléphone
+    page.get_by_role('button', name='Membres').click()      # inviter depuis l'appli : partage du téléphone
     page.get_by_role('button', name='Renvoyer le lien').click()
     page.get_by_role('button', name="Envoyer l'invitation").click()
     shared = page.evaluate('window.__shared')
@@ -1487,7 +1487,7 @@ def aide(browser, errors):
     bulle(page, 'dictée')                                      # par-dessus le formulaire
     expect(page.locator('input[name="Tâche"]')).to_have_value('à moitié tapé')
     page.locator('#dialog').get_by_role('button', name='Fermer').click()
-    page.get_by_role('button', name='👥 Membres').click()
+    page.get_by_role('button', name='Membres').click()
     bulle(page, 'partage')
     page.locator('#people').get_by_role('button', name='Terminé').click()
 
@@ -1547,7 +1547,7 @@ def grand_ecran(browser, errors):
 def accueil(browser, errors):
     page = new_page(browser, errors)
     page.goto(URL + '?demo')
-    membres = page.get_by_role('button', name='👥 Membres')
+    membres = page.get_by_role('button', name='Membres')
     expect(membres).to_be_visible()
     assert membres.bounding_box()['y'] < 300, 'en haut de l\'accueil'
     expect(page.get_by_role('button', name='Changer de tableau')).to_have_count(0)   # un seul tableau en démo
@@ -1575,7 +1575,7 @@ def accueil(browser, errors):
         shot(page, f'accueil-{theme}')
         page.locator('#settings').click()
         reglages = page.locator('#dialog')
-        for parti in ['👥 Membres', 'Aide', 'Changer de tableau', 'Changer qui je suis']:
+        for parti in ['Membres', 'Aide', 'Changer de tableau', 'Changer qui je suis']:
             expect(reglages.get_by_role('button', name=parti, exact=True)).to_have_count(0)
         expect(reglages.locator('a[href*="docs.google.com"]')).to_have_count(0)
         expect(reglages).not_to_contain_text('feuille Google')
@@ -1601,7 +1601,7 @@ def accueil(browser, errors):
     def ouvrir():
         page.locator('#settings').click()
         page.locator('#dialog').get_by_role('button', name='Changer mon nom affiché').click()
-    page.get_by_role('button', name='👥 Membres').click()
+    page.get_by_role('button', name='Membres').click()
     page.locator('#newperson').fill('Robin')
     page.get_by_role('button', name='Ajouter un membre').click()
     expect(page.locator('.people tr[data-name="Robin"]')).to_be_visible()

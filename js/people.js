@@ -2,18 +2,20 @@
 import { h } from './dom.js';
 import { t } from './i18n.js';
 import { helpDot } from './guide.js';
+import { icon } from './icons.js';
+import { heading } from './ui.js';
 import { changeMembers } from './members.js';
 import { validEmail } from './invite.js';
 
 // Après le partage, il reste à envoyer le lien : c'est lui qui ouvre l'appli au bon endroit.
 function invitationCard({ email }, { send, copy }) {
   const status = h('p', { className: 'hint', role: 'status' });
-  const button = (className, text, job) => h('button', { type: 'button', className, onclick: async () => { status.textContent = await job(email); } }, text);
+  const button = (className, picture, text, job) => h('button', { type: 'button', className, onclick: async () => { status.textContent = await job(email); } }, icon(picture), text);
   return h('section', { className: 'invitation' },
     h('h3', {}, email ? t('✓ {email} a maintenant accès', { email }) : t('Lien d\'invitation')),
     h('p', {}, email ? t('Dernière étape : envoie-lui l\'invitation.') : t('Pour une personne qui a déjà accès. Sinon, ajoute d\'abord son courriel.')),
-    button('primary big', t('📨 Envoyer l\'invitation'), send),
-    button('ghost', t('Copier le lien'), copy),
+    button('primary big', 'send', t('Envoyer l\'invitation'), send),
+    button('ghost', 'copy', t('Copier le lien'), copy),
     status,
     email && h('p', { className: 'hint' }, t('Google lui envoie aussi un courriel, au cas où. Dis-lui de toucher notre lien dans le message, pas le bouton « Ouvrir » de Google.')));
 }
@@ -37,9 +39,9 @@ export function peoplePanel({ names, me, readOnly, save, sharing, redraw, onClos
     const tr = h('tr', { 'data-name': name });
     const show = () => tr.replaceChildren(
       h('td', {}, name, name === me && h('span', { className: 'chip me' }, t('toi'))),
-      h('td', { className: 'tools' }, !readOnly && share && name !== me && h('button', { type: 'button', className: 'icon', 'aria-label': t('Partager la feuille avec {name}', { name }), onclick: invite }, '✉️'),
-        !readOnly && h('button', { type: 'button', className: 'icon', 'aria-label': t('Renommer {name}', { name }), onclick: edit }, '✏️'),
-        !readOnly && name !== me && h('button', { type: 'button', className: 'icon', 'aria-label': t('Supprimer {name}', { name }), onclick: ask }, '🗑️')));
+      h('td', { className: 'tools' }, !readOnly && share && name !== me && h('button', { type: 'button', className: 'icon', 'aria-label': t('Partager la feuille avec {name}', { name }), onclick: invite }, icon('mail')),
+        !readOnly && h('button', { type: 'button', className: 'icon', 'aria-label': t('Renommer {name}', { name }), onclick: edit }, icon('pencil')),
+        !readOnly && name !== me && h('button', { type: 'button', className: 'icon', 'aria-label': t('Supprimer {name}', { name }), onclick: ask }, icon('trash'))));
     const edit = () => {
       const input = h('input', { value: name, 'aria-label': t('Nouveau nom de {name}', { name }), maxLength: 40 });
       tr.replaceChildren(h('td', { colSpan: 2 }, h('form', { className: 'inlineform', onsubmit: (e) => {
@@ -74,14 +76,14 @@ export function peoplePanel({ names, me, readOnly, save, sharing, redraw, onClos
     await save({ to: input.value });
   };
   return h('div', { className: 'stack' },
-    h('h2', {}, t('Membres'), helpDot('partage')),
+    heading('users', t('Membres'), helpDot('partage')),
     sharing?.invitation && invitationCard(sharing.invitation, sharing),
     h('p', { className: 'hint' }, t('Gardés dans la feuille : tous ceux qui la partagent voient la même liste.')),
     names.length ? h('table', { className: 'people' }, h('tbody', {}, names.map(row))) : h('p', { className: 'hint' }, t('Personne pour le moment.')),
     !readOnly && h('form', { className: 'inlineform', noValidate: true, onsubmit: (e) => { e.preventDefault(); attempt(e.submitter, add); } },
       input, email, h('button', { type: 'submit', className: 'primary' }, t('Ajouter un membre'))),
     !readOnly && share && h('p', { className: 'hint' }, t('Avec un courriel, la feuille est partagée tout de suite ; il reste à envoyer le lien.')),
-    !readOnly && share && !sharing.invitation && h('button', { type: 'button', className: 'ghost', onclick: sharing.resend }, t('📨 Renvoyer le lien d\'invitation')),
+    !readOnly && share && !sharing.invitation && h('button', { type: 'button', className: 'ghost', onclick: sharing.resend }, icon('send'), t('Renvoyer le lien d\'invitation')),
     error,
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: onClose }, t('Terminé'))));
 }

@@ -1,9 +1,10 @@
 // Aide écrite, ouverte depuis la visite animée (guide.js).
 import { h } from './dom.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 
 export const SUPPORT = 'considertaskdone@gmail.com';
-export const reportLink = () => h('a', { className: 'ghost button', href: `mailto:${SUPPORT}?subject=${encodeURIComponent(`ConsiderTaskDone : ${t('Signaler un problème')}`)}` }, t('Signaler un problème'));
+export const reportLink = () => h('a', { className: 'ghost button', href: `mailto:${SUPPORT}?subject=${encodeURIComponent(`ConsiderTaskDone : ${t('Signaler un problème')}`)}` }, icon('alert'), t('Signaler un problème'));
 
 const list = (...items) => h('ul', {}, items.map((text) => h('li', {}, text)));
 const section = (title, ...items) => h('details', {}, h('summary', {}, title), list(...items));

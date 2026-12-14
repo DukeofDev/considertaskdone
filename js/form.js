@@ -1,6 +1,7 @@
 // Ajout et modification. La dictée ne crée jamais rien : la personne confirme.
 import { h, select, option } from './dom.js';
 import { helpDot } from './guide.js';
+import { icon } from './icons.js';
 import { UNASSIGNED } from './schema.js';
 import { t, label, fromLabel, fieldName, locale } from './i18n.js';
 import { formatDate, hasPassed, orderHours, spokenTime } from './dates.js';
@@ -137,7 +138,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
     status.textContent = [t('Touche le champ « Tâche », puis le micro de ton clavier.'), !editing && t('Ensuite, « Analyser le message ».')].filter(Boolean).join(' ');
     title.focus();
   };
-  const micButton = (onclick) => h('button', { type: 'button', className: 'mic', 'aria-label': t('Dicter'), onclick }, '🎤');
+  const micButton = (onclick) => h('button', { type: 'button', className: 'mic', 'aria-label': t('Dicter'), onclick }, icon('mic'));
   // Appli Android : la dictée du téléphone, avec sa propre fenêtre.
   const phone = globalThis.Capacitor?.isNativePlatform?.() ? globalThis.Capacitor.Plugins?.Dictation : null;
   if (phone) {
@@ -213,7 +214,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
     h('div', { className: 'grid' },
       field(t('Date'), date), h('div', {}, field(t('Heure'), time), spokenHour),
       h('div', {}, field(fieldName('Assigné à'), pick('Assigné à')),
-        h('button', { type: 'button', className: 'link small', onclick: onMembers }, t('👥 Membres'))),
+        h('button', { type: 'button', className: 'link small', onclick: onMembers }, icon('users'), t('Membres'))),
       field(fieldName('Priorité'), pick('Priorité', true)),
       field(fieldName('Type'), pick('Type')), field(fieldName('Catégorie'), pick('Catégorie', true)),
       editing && field(fieldName('Statut'), pick('Statut'))),

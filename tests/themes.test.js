@@ -15,6 +15,8 @@ test('contraste ≥ 4,5:1 pour chaque thème, clair et sombre', () => {
     assert.ok(contrast(accent, onAccent) >= 4.5, `texte sur accent : ${where}`);
     assert.ok(contrast(accent, n.card) >= 4.5, `accent sur carte : ${where}`);
     assert.ok(contrast(accent, n.bg) >= 4.5, `accent sur fond : ${where}`);
+    assert.ok(contrast(accent, theme[mode].accentSoft) >= 4.5, `accent sur sélection : ${where}`);
+    assert.ok(contrast(n.subtle, n.card) >= 4.5, `texte atténué : ${where}`);
     for (const k of ['text', 'muted', 'danger']) assert.ok(contrast(n[k], n.card) >= 4.5 && contrast(n[k], n.bg) >= 4.5, `${k} ${mode}`);
   }
 });
