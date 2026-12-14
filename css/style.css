@@ -137,7 +137,11 @@ dialog::backdrop { background: #0006; backdrop-filter: blur(3px); }
 .dot { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; background: none; display: inline-grid; place-content: center; }
 .dot span { width: 1.5rem; height: 1.5rem; border-radius: 50%; border: 2px solid var(--accent); color: var(--accent); display: grid; place-content: center; font: 700 .85rem/1 system-ui, sans-serif; }
 h2 .dot { align-self: center; margin: -.7rem 0 -.7rem -.4rem; }
-.help-all { align-self: center; }
+/* Accueil : membres, tableaux et le « ? » rond, à portée de pouce. */
+.homebar { display: flex; align-items: center; gap: .5rem; margin: .1rem 0 .6rem; }
+.homebar .ghost { padding: .4rem min(.8rem, 2vw); font-size: min(.9rem, 3.65vw); border-color: transparent; box-shadow: var(--shadow); } /* sur une ligne dès 320 px */
+.help-round { flex: none; width: 48px; height: 48px; margin-left: auto; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 800 1.5rem/1 system-ui, sans-serif; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 45%, transparent); }
+.welcome .help-round { align-self: center; margin: 0; }
 .withdot { display: flex; align-items: center; gap: .25rem; }
 .withdot > .stack { flex: 1; }
 
@@ -177,6 +181,29 @@ h2 .dot { align-self: center; margin: -.7rem 0 -.7rem -.4rem; }
 .g-note { position: absolute; left: 1.5rem; right: 1.5rem; bottom: .9rem; display: flex; justify-content: space-between; align-items: center; padding: .6rem .8rem; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); font-size: .9rem; animation: g-drop 4s var(--spring) infinite; }
 @keyframes g-ring { 0%, 40%, 100% { transform: none; } 5%, 17%, 29% { transform: rotate(18deg); } 11%, 23%, 35% { transform: rotate(-18deg); } }
 @keyframes g-drop { 0%, 18% { opacity: 0; transform: translateY(1.5rem); } 32%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* Visite d'ensemble : mêmes scènes, une étape à la fois. Les boutons ne bougent pas d'une étape à l'autre. */
+.tour-dots { display: flex; justify-content: center; gap: .35rem; }
+.tour-dots i { width: .5rem; height: .5rem; border-radius: 99px; background: var(--line); transition: width .25s var(--spring), background-color .2s; }
+.tour-dots i.on { width: 1.4rem; background: var(--accent); }
+.tour { height: min(35.5rem, calc(92vh - 2.5rem)); }
+.tour-holder { flex: 1; min-height: 0; overflow: hidden auto; }
+.tour-page { display: flex; flex-direction: column; gap: .7rem; animation: g-turn .3s ease-out; }
+.tour-page .scene { flex: none; }
+.tour-page h2 { margin: 0; justify-content: center; }
+.tour > .link { align-self: center; }
+.tour .actions { align-items: center; }
+.tour-skip { margin-right: auto; padding-left: 0; }
+@keyframes g-turn { from { opacity: 0; transform: translateX(1.5rem); } }
+.g-row { position: absolute; left: .8rem; right: .8rem; display: flex; padding: .25rem; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); font-weight: 700; font-size: .85rem; }
+.g-row span { position: relative; flex: 1; text-align: center; padding: .6rem 0; }
+.g-week { top: 1rem; }
+.g-tabs { bottom: 1rem; }
+.g-mark { position: absolute; top: .25rem; bottom: .25rem; left: .25rem; border-radius: 12px; background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.g-week .g-mark { width: calc((100% - .5rem) / 5); animation: g-days 5s var(--spring) infinite; }
+.g-tabs .g-mark { width: calc((100% - .5rem) / 3); animation: g-pages 5s var(--spring) infinite; }
+@keyframes g-days { 0%, 15% { transform: none; } 22%, 40% { transform: translateX(100%); } 47%, 65% { transform: translateX(300%); } 72%, 90% { transform: translateX(400%); } 100% { transform: none; } }
+@keyframes g-pages { 0%, 30% { transform: none; } 36%, 60% { transform: translateX(100%); } 66%, 92% { transform: translateX(200%); } 100% { transform: none; } }
 
 /* Grand écran (PC, tablette couchée) : la largeur sert à montrer plusieurs listes d'un coup. */
 @media (min-width: 900px) {

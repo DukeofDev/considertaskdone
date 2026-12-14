@@ -1,4 +1,4 @@
-// Petits guides animés, un par fonction, ouverts par le « ? » posé à côté.
+// Guides animés : un par fonction (le « ? » posé à côté) et une visite d'ensemble (le « ? » rond de l'accueil).
 import { h } from './dom.js';
 import { t } from './i18n.js';
 
@@ -48,21 +48,81 @@ const GUIDES = {
   }),
 };
 
+// La semaine en haut, les onglets en bas.
+const overview = () => el('scene screen',
+  el('g-row g-week', el('g-mark'), ...[14, 15, 16, 17, 18].map((day) => h('span', {}, String(day)))),
+  el('g-row g-tabs', el('g-mark'), ...[t('Accueil'), t('Toutes'), t('Recherche')].map((name) => h('span', {}, name))));
+
+// La visite reprend les guides par fonction ; dans l'appli Android, c'est le téléphone qui sonne.
+const tour = (inApp) => [
+  () => ({ ...GUIDES.dictee(), title: t('Ajouter une tâche'), lines: [t('Touche + pour ajouter une tâche.'), ...GUIDES.dictee().lines] }),
+  GUIDES.gestes,
+  GUIDES.libres,
+  () => ({
+    title: t('Retrouver tes tâches'),
+    scene: overview(),
+    lines: [t('En haut, ta semaine : touche un jour pour voir ce qui est prévu.'), t('En bas : Accueil, Toutes (filtrer, trier) et Recherche.'), t('Tire la page vers le bas pour actualiser.'), t('🎨 change les couleurs ; ⚙️ la langue et ton nom.')],
+  }),
+  () => ({
+    ...GUIDES.partage(),
+    lines: [t('Sur l\'accueil, 👥 Membres : ajoute la personne avec son courriel Google.'), t('Elle ouvre le lien reçu et se connecte avec ce courriel.'), t('Vous voyez la même liste.'), t('Changer de tableau, sur l\'accueil : passer d\'une feuille à une autre.')],
+  }),
+  () => ({
+    ...GUIDES.rappels(),
+    lines: inApp
+      ? [t('Ton téléphone sonne quand « Rappel ? » est à Oui.'), t('Il sonne pour les tâches datées qui te sont assignées.'), t('Change l\'heure d\'une tâche : l\'alarme suit.')]
+      : [...GUIDES.rappels().lines, t('Pour les activer : ⚙️ puis 📅 Rappels par l\'agenda.')],
+  }),
+];
+
 // Une seule fenêtre, par-dessus tout : un formulaire à moitié rempli reste intact dessous.
 let box = null;
-function openGuide(topic) {
+function show(content) {
   if (!box) {
     box = h('dialog', { id: 'guide', 'aria-labelledby': 'guide-title', onclick: (e) => { if (e.target === box) box.close(); } });
     document.body.append(box);
   }
-  const { title, scene, lines } = GUIDES[topic]();
-  scene.setAttribute('aria-hidden', 'true'); // le texte dit la même chose
-  box.replaceChildren(el('stack',
-    h('h2', { id: 'guide-title' }, title),
-    scene,
-    h('ul', {}, lines.map((line) => h('li', {}, line))),
-    h('button', { type: 'button', className: 'primary', onclick: () => box.close() }, t('Compris'))));
+  box.replaceChildren(content);
   box.showModal();
+}
+
+function figure({ title, scene, lines }) {
+  scene.setAttribute('aria-hidden', 'true'); // le texte dit la même chose
+  return [h('h2', { id: 'guide-title' }, title), scene, h('ul', {}, lines.map((line) => h('li', {}, line)))];
+}
+
+const button = (className, text, onclick) => h('button', { type: 'button', className, onclick }, text);
+
+function openGuide(topic) {
+  show(el('stack', ...figure(GUIDES[topic]()), button('primary', t('Compris'), () => box.close())));
+}
+
+// Jamais ouverte toute seule, et passable à tout moment.
+export function openTour({ inApp, onWritten }) {
+  const steps = tour(inApp);
+  const last = steps.length - 1;
+  let at = 0;
+  const page = el('tour-holder');
+  page.setAttribute('aria-live', 'polite');
+  const dots = h('div', { className: 'tour-dots', role: 'img' }, steps.map(() => h('i')));
+  const skip = button('link tour-skip', t('Passer'), () => box.close());
+  const back = button('ghost', t('Précédent'), () => go(at - 1));
+  const next = button('primary', '', () => (at === last ? box.close() : go(at + 1)));
+  function go(step) {
+    at = step;
+    page.replaceChildren(el('tour-page', ...figure(steps[at]()))); // élément neuf : la page glisse en entrant
+    dots.setAttribute('aria-label', t('Étape {n} sur {total}', { n: at + 1, total: steps.length }));
+    [...dots.children].forEach((dot, i) => dot.classList.toggle('on', i === at));
+    back.disabled = at === 0;
+    skip.style.visibility = at === last ? 'hidden' : '';
+    next.textContent = at === last ? t('Compris') : t('Suivant');
+    if (document.activeElement === back && back.disabled) next.focus();
+  }
+  go(0);
+  show(el('stack tour', dots, page,
+    button('link small', t('Aide écrite et dépannage'), () => { box.close(); onWritten(); }),
+    el('actions', skip, back, next)));
+  next.focus();
 }
 
 export function helpDot(topic) {

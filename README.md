@@ -39,14 +39,14 @@ You have 5 seconds to undo a gesture. A deleted task stays in the sheet, marked 
 
 ### Members and recurring tasks
 
-- ⚙️ → **Members**: add, rename or remove the people you can assign tasks to. Everyone sharing the sheet sees the same list. Add someone's Google email to share the sheet with them at the same time.
+- Home → **👥 Members**: add, rename or remove the people you can assign tasks to. Everyone sharing the sheet sees the same list. Add someone's Google email to share the sheet with them at the same time.
 - A recurring task (daily, weekly, every 2 weeks, monthly, yearly) comes back when you check it off, or when its due date has passed. It needs a date.
 - There is no server, so the next occurrence is created when someone opens or refreshes the app.
 
 ### Sharing and privacy
 
-- Share from ⚙️ → **Members** with the person's Google email: Google sends them an invitation link. They open it, sign in with that account and pick the shared sheet once.
-- Or share from Google Sheets (⚙️ → **Open the Google Sheet**); they then use **Choose a sheet** → **Shared with me**.
+- Share from Home → **👥 Members** with the person's Google email: Google sends them an invitation link. They open it, sign in with that account and pick the shared sheet once.
+- You can also share the sheet from Google Sheets (find it in your Google Drive); they then use **Choose a sheet** → **Shared with me**. Removing someone's access is done there too.
 - Access is exactly what Google sharing allows. Anyone with access to the sheet sees every task in it.
 - The app only reaches the files it creates or that you pick (`drive.file`), not the rest of your Drive.
 - There is no server: your phone talks directly to Google.
@@ -115,14 +115,14 @@ Tu as 5 secondes pour annuler un geste. Une tâche supprimée reste dans la feui
 
 ### Membres et tâches qui reviennent
 
-- ⚙️ → **Membres** : ajoute, renomme ou retire les personnes à qui assigner des tâches. Tous ceux qui partagent la feuille voient la même liste. Ajoute le courriel Google d'une personne pour lui partager la feuille en même temps.
+- Accueil → **👥 Membres** : ajoute, renomme ou retire les personnes à qui assigner des tâches. Tous ceux qui partagent la feuille voient la même liste. Ajoute le courriel Google d'une personne pour lui partager la feuille en même temps.
 - Une tâche récurrente (quotidienne, hebdomadaire, aux 2 semaines, mensuelle, annuelle) revient quand tu la coches, ou quand son échéance est passée. Il lui faut une date.
 - Il n'y a pas de serveur : la suivante se crée quand quelqu'un ouvre ou actualise l'application.
 
 ### Partage et vie privée
 
-- Partage depuis ⚙️ → **Membres** avec le courriel Google de la personne : Google lui envoie un lien d'invitation. Elle l'ouvre, se connecte avec ce compte et choisit la feuille partagée une fois.
-- Ou partage depuis Google Sheets (⚙️ → **Ouvrir la feuille Google**) ; elle utilise alors **Choisir une feuille** → **Partagées avec moi**.
+- Partage depuis Accueil → **👥 Membres** avec le courriel Google de la personne : Google lui envoie un lien d'invitation. Elle l'ouvre, se connecte avec ce compte et choisit la feuille partagée une fois.
+- Tu peux aussi partager la feuille depuis Google Sheets (elle est dans ton Google Drive) ; la personne utilise alors **Choisir une feuille** → **Partagées avec moi**. C'est là aussi qu'on retire un accès.
 - L'accès est exactement celui du partage Google. Toute personne qui a accès à la feuille voit toutes ses tâches.
 - L'application n'atteint que les fichiers qu'elle crée ou que tu choisis (`drive.file`), pas le reste de ton Drive.
 - Il n'y a pas de serveur : ton téléphone parle directement à Google.

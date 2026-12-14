@@ -1,4 +1,4 @@
-// Aide intégrée complète ; les guides par fonction sont dans guide.js.
+// Aide écrite, ouverte depuis la visite animée (guide.js).
 import { h } from './dom.js';
 import { t } from './i18n.js';
 
@@ -22,7 +22,7 @@ export function helpPanel({ onClose }) {
       t('Une heure dite sans préciser ? L\'appli demande : matin ou soir. Tu peux aussi le dire : « à 8 h du soir ».'),
       t('Rien n\'est ajouté avant que tu touches Ajouter.')),
     section(t('Partage'),
-      t('⚙️ puis 👥 Membres : ajoute la personne avec son courriel Google.'),
+      t('Sur l\'accueil, 👥 Membres : ajoute la personne avec son courriel Google.'),
       t('Elle ouvre le lien reçu, se connecte avec ce courriel, puis choisit la feuille une fois.')),
     section(t('Dépannage'),
       t('Connexion expirée : touche Reconnecter.'),
