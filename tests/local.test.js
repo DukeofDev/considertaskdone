@@ -129,6 +129,21 @@ test('dernière modification gagne : le changement hors ligne plus récent passe
   assert.equal(notices.length, 0);
 });
 
+test('geste appliqué après coup (widget) : n\'écrase pas un changement plus récent, même envoyé tout de suite', async () => {
+  const { device, rows, at, notices } = setup();
+  const alex = device();
+  const sam = device('sam@exemple.test');
+  await alex.create(draft('partagée'));
+  await alex.load();
+  await sam.load();
+  at(10, 20);
+  await sam.update('T-001', { 'Échéance': '2026-12-25 09:00' });
+  at(10, 5); // l'heure du toucher, plus ancienne que la retouche de Sam
+  await alex.update('T-001', { 'Échéance': '2026-12-20 09:00' }, { late: true });
+  assert.equal(rows()[0][4], '2026-12-25 09:00');
+  assert.match(notices[0], /partagée.*sam@exemple\.test/);
+});
+
 test('récurrente cochée : la suivante est créée même si la réponse s\'est perdue', async () => {
   const { net, device, rows } = setup();
   const a = device();

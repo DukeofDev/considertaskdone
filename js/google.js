@@ -32,7 +32,7 @@ export async function renew(stale) {
   return { token, ...await identity(token) };
 }
 
-async function identity(token) {
+export async function identity(token) {
   const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${token}` } });
   if (!info.ok) throw new Error(t('Google n\'a pas confirmé ton identité.'));
   const { email, given_name: name = '' } = await info.json();

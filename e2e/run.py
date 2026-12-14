@@ -948,9 +948,10 @@ def widget(browser, errors):
     page.locator('.card', has_text='garage').first.locator('.check').click()
     expect(page.locator('#toast')).to_be_visible()
     for _ in range(50):
-        if not sent()['items']: break
+        if all(i.get('done') for i in sent()['items']): break
         page.wait_for_timeout(100)
-    assert sent()['items'] == [], sent()                      # tâche cochée : partie du widget
+    [only] = sent()['items']                                  # tâche cochée : gardée barrée, pour pouvoir annuler
+    assert only['done'] and only['act'] == '' and sent()['board'] == 'feuille1' and sent()['readOnly'] is False, sent()
     page.locator('#settings').click()
     page.get_by_role('button', name='Se déconnecter').click()
     expect(page.locator('#signin')).to_be_visible()
@@ -976,29 +977,52 @@ def arriere_plan(browser, errors):
         page.locator('input[name="time"]').fill('23:59')
         page.get_by_role('button', name='Ajouter', exact=True).click()
         expect(page.locator('#toast')).to_contain_text(f'Ajoutée : {number}')
+        if number == 'T-001': page.locator('#dialog button', has_text='Plus tard').click()   # rappels par l'agenda proposés une fois
     rows = fake.sheets['feuille1']['tabs']['Tâches']
     row = lambda number: next(r for r in rows if r[0] == number)
 
-    def run(*actions, expect_pending=0):
-        payload = [{'n': i + 1, 'board': 'feuille1', 'id': task, 'name': name, 'at': int(datetime.now().timestamp() * 1000)} for i, (task, name) in enumerate(actions)]
-        page.goto(URL + '?v')                                  # page neutre pour préparer l'entrée
-        page.evaluate('(v) => localStorage.setItem("__input", v)', json.dumps({'actions': payload, 'board': 'feuille1'}))
+    def neutre():
+        page.goto(URL + 'privacy.html')                        # même origine, sans l'appli : elle viderait la file elle-même
+
+    def background(*actions, token=None, ago=0, **extra):
+        at = int(datetime.now().timestamp() * 1000) - ago * 60000
+        payload = [{'n': i + 1, 'board': 'feuille1', 'id': task, 'name': name, 'at': at} for i, (task, name) in enumerate(actions)]
+        neutre()
+        page.evaluate('(v) => localStorage.setItem("__input", v)', json.dumps({'actions': payload, 'board': 'feuille1', 'token': token, **extra}))
         page.goto(URL + 'widget.html')
         for _ in range(100):
             if page.evaluate('Boolean(window.__done)'): break
             page.wait_for_timeout(100)
         out = page.evaluate('window.__done')
-        assert out and out['handled'] == [a['n'] for a in payload] and out['pending'] == expect_pending, out
+        assert out and out['handled'] == [a['n'] for a in payload], out
+        return out
+
+    def run(*actions, expect_pending=0, **options):
+        out = background(*actions, **options)
+        assert out['pending'] == expect_pending, out
         return out, {i['id']: i for i in json.loads(out['state'])['items']}
 
-    _, items = run(('T-001', 'done'))                          # coché sur le widget : écrit dans la feuille
+    neutre()
+    out, items = run(('T-001', 'done'))                        # coché sur le widget : écrit dans la feuille
     assert row('T-001')[5] == 'Fait' and items['T-001']['done'] == today, (row('T-001'), items)
-    run(('T-001', 'done'))                                     # rejoué : rien ne change
-    assert row('T-001')[5] == 'Fait'
+    assert len(out['cancelAlarms']) == 1 and out['notice'] == '', out      # son rappel ne sonnera pas
+    out, _ = run(('T-001', 'done'))                            # rejoué : rien ne change
+    assert row('T-001')[5] == 'Fait' and out['cancelAlarms'] == [], out
     _, items = run(('T-001', 'reopen'))                        # deuxième toucher : annulé
     assert row('T-001')[5] == 'À faire' and 'done' not in items['T-001'], (row('T-001'), items)
     _, items = run(('T-002', 'postpone'))
     assert row('T-002')[4][:10] > today and items['T-002']['date'] > today, row('T-002')
+    moved = row('T-002')[4]
+    run(('T-002', 'postpone'))
+    assert row('T-002')[4] == moved, row('T-002')
+
+    out, _ = run(updated='08:00', day='2020-01-01')
+    assert json.loads(out['state'])['day'] == today, out['state']
+
+    fake.down = True                                           # sans réseau : l'heure affichée ne ment pas
+    out, _ = run(updated='08:00', day='2020-01-01')
+    state = json.loads(out['state'])
+    assert (state['updated'], state['day']) == ('08:00', '2020-01-01'), state
 
     fake.down = True                                           # sans réseau : gardé, envoyé plus tard
     _, items = run(('T-001', 'done'), expect_pending=1)
@@ -1010,7 +1034,41 @@ def arriere_plan(browser, errors):
     rows.append(['T-003', 'ajoutée par Sam', '', 'Alex', f'{today} 23:00', 'À faire'])
     _, items = run()                                           # rafraîchi sans ouvrir l'appli
     assert items['T-003']['title'] == 'ajoutée par Sam', items
-    print('OK  widget en arrière-plan : fait, annulé, reporté, hors ligne puis envoyé, ajouts des autres')
+
+    rows.append(['T-004', 'libre', '', 'Non assigné', f'{today} 23:00', 'À faire'])
+    _, items = run(('T-004', 'claim'))
+    assert row('T-004')[3] == 'Alex' and items['T-004']['act'] == 'postpone', (row('T-004'), items)
+    rows.append(['T-005', 'déjà prise', '', 'Sam', f'{today} 23:00', 'À faire'])
+    run(('T-005', 'claim'))                                    # le widget retardait : Sam la garde
+    assert row('T-005')[3] == 'Sam', row('T-005')
+
+    mine = row('T-003')                                        # retouchée après le toucher : la plus récente gagne
+    mine.extend([''] * (23 - len(mine)))
+    mine[22] = f"sam@exemple.test · {datetime.now().strftime('%Y-%m-%d %H:%M')}"
+    out, _ = run(('T-003', 'done'), ago=10)
+    assert mine[5] == 'À faire' and 'ajoutée par Sam' in out['notice'], (mine, out['notice'])
+
+    fake.denied = True                                         # jeton refusé : gardé, la session de l'appli reste intacte
+    run(('T-004', 'done'), expect_pending=1)
+    neutre()
+    session = json.loads(page.evaluate("localStorage.getItem('tp.session')"))
+    assert not session.get('lost') and session['expires'] > 1, session
+    fake.denied = False
+    page.evaluate("(() => { const s = JSON.parse(localStorage.getItem('tp.session')); s.expires = 1; localStorage.setItem('tp.session', JSON.stringify(s)); })()")
+    run(token='jeton')                                         # renouvelé avec le jeton du téléphone
+    assert row('T-004')[5] == 'Fait', row('T-004')
+
+    neutre()                                                   # appli fermée depuis des jours, session tenue pour perdue
+    page.evaluate("(() => { const s = JSON.parse(localStorage.getItem('tp.session')); s.expires = 1; s.lost = true; localStorage.setItem('tp.session', JSON.stringify(s)); })()")
+    rows.append(['T-006', 'ajoutée depuis le web', '', 'Alex', f'{today} 23:00', 'À faire'])
+    _, items = run(token='jeton')
+    assert items['T-006']['title'] == 'ajoutée depuis le web', items
+
+    neutre()
+    page.evaluate("localStorage.removeItem('tp.session')")     # déconnecté entre-temps : rien n'est écrit
+    out = background(('T-002', 'done'))
+    assert row('T-002')[5] == 'À faire' and out['state'] is None and out['pending'] == 0, out
+    print('OK  widget en arrière-plan : fait, annulé, reporté, pris, hors ligne puis envoyé, conflit, jeton refusé')
 
 def confirmation(browser, errors):
     page = new_page(browser, errors)

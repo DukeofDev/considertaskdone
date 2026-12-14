@@ -37,9 +37,9 @@ test('ni terminées, ni annulées, ni sans date, ni à plus d\'un mois', () => {
 
 test('libellés dans la langue de l\'appli et heure de la mise à jour', () => {
   const state = widgetState([], { me: 'Alex', now: NOW });
-  assert.equal(state.updated, '14:05');
+  assert.deepEqual([state.updated, state.day], ['14:05', '2026-12-13']);
   assert.deepEqual(state.labels, { today: 'Aujourd\'hui', late: 'En retard', empty: 'Rien de prévu.', add: 'Ajouter une tâche', dictate: 'Dicter', updated: 'à jour à',
-    undo: 'Fait · touche pour annuler', postpone: 'Reporter à demain', claim: 'Je m\'en occupe', postponed: 'Reportée à demain' });
+    undo: 'Fait · touche pour annuler', postpone: 'Reporter à demain', claim: 'Je m\'en occupe', postponed: 'Reportée à demain', refresh: 'Actualiser' });
 });
 
 test('jamais plus de 60 lignes', () => {

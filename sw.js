@@ -5,6 +5,7 @@ const FILES = [
   './js/actions.js',
   './js/alarms.js',
   './js/app.js',
+  './js/background.js',
   './js/card.js',
   './js/config.js',
   './js/dates.js',

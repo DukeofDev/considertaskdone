@@ -149,7 +149,7 @@ let tapped = null; // bouton du widget touché avant que le tableau soit à l'é
 // Ce que le widget affiche. Une chaîne vide le vide : personne n'est connecté.
 function showOnWidget() {
   if (demo) return;
-  const state = board && session ? JSON.stringify(widgetState(tasks, { me, now: new Date() })) : '';
+  const state = board && session ? JSON.stringify(widgetState(tasks, { me, now: new Date(), board: board.id, readOnly })) : '';
   widgetPlugin()?.update({ state }).catch(() => {});
 }
 

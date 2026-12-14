@@ -86,7 +86,7 @@ export function createLocal({ remote, db, key, email, now = () => new Date(), on
     if (op.type === 'update') {
       // Un changement fait en direct passe toujours, même si l'horloge de l'appareil retarde ;
       // le conflit ne se juge que sur les envois différés. La signature porte l'heure du geste.
-      const direct = !op.tried && waiting.has(op.key);
+      const direct = !op.tried && !op.late && waiting.has(op.key);
       return remote.update(op.id, op.changes, { at: op.at, force: direct, retry: op.tried });
     }
     if (op.tried) {
@@ -189,8 +189,9 @@ export function createLocal({ remote, db, key, email, now = () => new Date(), on
       return await push(op) ?? { ...draft, 'ID': op.id, queued: true };
     },
 
-    async update(id, changes) {
-      const op = { key: crypto.randomUUID(), type: 'update', id, changes: { ...changes }, at: formatDateTime(now()) };
+    // `late` : geste fait un moment plus tôt (widget) ; la règle du plus récent s'applique, même envoyé tout de suite.
+    async update(id, changes, { late = false } = {}) {
+      const op = { key: crypto.randomUUID(), type: 'update', id, changes: { ...changes }, at: formatDateTime(now()), late };
       return await push(op) ?? { created: null, queued: true };
     },
 
