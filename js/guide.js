@@ -79,7 +79,7 @@ const tour = (inApp) => [
   () => ({
     title: t('Retrouver tes tâches'),
     scene: overview(),
-    lines: [t('En haut, ta semaine : touche un jour pour voir ce qui est prévu.'), t('En bas : Accueil, Toutes (filtrer, trier) et Recherche.'), t('Tire la page vers le bas pour actualiser.'), t('🎨 change les couleurs ; ⚙️ la langue et ton nom.')],
+    lines: [t('En haut, ta semaine : touche un jour pour voir ce qui est prévu.'), t('En bas : Accueil, Toutes (filtrer, trier) et Recherche.'), t('Tire la page vers le bas pour actualiser.'), t('⚙️ : la langue, le clair ou sombre et les couleurs.')],
   }),
   () => ({
     ...GUIDES.partage(),

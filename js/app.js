@@ -80,10 +80,16 @@ try {
 } catch { /* stockage indisponible : rien n'y est gardé */ }
 
 // ---------- Thème ----------
+const themeNow = () => THEMES.find((x) => x.id === store.get('theme')) ?? THEMES[0];
+// Sombre par défaut ; « auto » suit l'appareil.
+function modeNow() {
+  const choice = store.get('mode') ?? 'dark';
+  if (choice !== 'auto') return choice;
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 function applyTheme() {
-  const theme = THEMES.find((x) => x.id === store.get('theme')) ?? THEMES[0];
-  const mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  const { accent, onAccent, accentPress, accentSoft } = theme[mode];
+  const mode = modeNow();
+  const { accent, onAccent, accentPress, accentSoft } = themeNow()[mode];
   for (const [k, v] of Object.entries({ ...NEUTRAL[mode], accent, 'on-accent': onAccent, 'accent-press': accentPress, 'accent-soft': accentSoft })) {
     document.documentElement.style.setProperty(`--${k}`, v);
   }
@@ -91,12 +97,30 @@ function applyTheme() {
   document.querySelector('meta[name=theme-color]').content = NEUTRAL[mode].bg;
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
-$('palette').addEventListener('click', () => {
-  const panel = $('themes');
-  panel.hidden = !panel.hidden;
-});
-$('themes').append(...THEMES.map((theme) => h('button', { type: 'button', onclick: () => { store.set('theme', theme.id); applyTheme(); } },
-  h('i', { style: `background:linear-gradient(90deg,${theme.light.accent} 50%,${theme.dark.accent} 50%)` }), t(theme.name))));
+
+// Dans les réglages : clair ou sombre, puis la couleur d'accent.
+function appearance() {
+  const swatches = THEMES.map((theme) => {
+    const button = h('button', { type: 'button', className: 'ghost', 'data-theme': theme.id, onclick: () => { store.set('theme', theme.id); paint(); } },
+      h('i', { 'aria-hidden': 'true' }), t(theme.name));
+    return button;
+  });
+  const paint = () => {
+    applyTheme();
+    const mode = modeNow();
+    for (const [i, button] of swatches.entries()) {
+      button.setAttribute('aria-pressed', String(THEMES[i] === themeNow()));
+      button.firstChild.style.background = THEMES[i][mode].accent;
+    }
+  };
+  const choice = store.get('mode') ?? 'dark';
+  paint();
+  return h('div', { className: 'group' },
+    h('label', { className: 'language' }, h('span', {}, icon('contrast'), t('Apparence')),
+      h('select', { id: 'mode', onchange: (e) => { store.set('mode', e.target.value); paint(); } },
+        [['dark', t('Sombre')], ['light', t('Clair')], ['auto', t('Comme l\'appareil')]].map(([v, l]) => option(v, l, v === choice)))),
+    h('div', { className: 'themes', role: 'group', 'aria-label': t('Couleur') }, h('span', { className: 'themes-title' }, icon('palette'), t('Couleur')), swatches));
+}
 
 // ---------- Langue ----------
 // Le plus simple et le plus sûr : on garde le choix et on recharge la page.
@@ -108,7 +132,7 @@ function switchLanguage(next) {
 // Les textes écrits dans index.html.
 function translatePage() {
   document.documentElement.lang = locale();
-  const names = { palette: [t('Changer de couleurs'), 'palette'], refresh: [t('Actualiser'), 'refresh'], settings: [t('Réglages'), 'settings'], add: [t('Ajouter une tâche'), 'plus'] };
+  const names = { refresh: [t('Actualiser'), 'refresh'], settings: [t('Réglages'), 'settings'], add: [t('Ajouter une tâche'), 'plus'] };
   for (const [id, [name, picture]] of Object.entries(names)) {
     $(id).setAttribute('aria-label', name);
     $(id).replaceChildren(icon(picture));
@@ -463,6 +487,7 @@ function openMembers(form) {
   let invitation = null;
   const draw = () => peopleBox.replaceChildren(peoplePanel({
     names: members(), me, readOnly, save, redraw: draw, onClose: () => peopleBox.close(),
+    onIdentity: demo || form ? null : () => { peopleBox.close(); changeIdentity(); },
     sharing: demo ? null : { share, send, copy, resend: () => { invitation = { email: '' }; draw(); peopleBox.scrollTop = 0; }, invitation },
   }));
   const link = () => inviteLink(site, board.id, { from: session.name || me, board: board.title });
@@ -671,7 +696,6 @@ function screen(...content) {
   repo = null;
   chrome(false);
   document.body.classList.remove('bare');
-  $('themes').hidden = true;
   $('boardname').textContent = 'ConsiderTaskDone';
   delete main.dataset.view;
   main.replaceChildren(h('div', { className: 'welcome' }, ...content.filter(Boolean)));
@@ -999,48 +1023,12 @@ function openSettings() {
     h('div', { className: 'group' }, h('label', { className: 'language' }, h('span', {}, icon('globe'), 'Langue / Language'),
       h('select', { id: 'language', onchange: (e) => switchLanguage(e.target.value) },
         option('fr', 'Français', getLang() === 'fr'), option('en', 'English', getLang() === 'en')))),
+    appearance(),
     h('div', { className: 'group' }, reportLink()),
     !demo && h('div', { className: 'group' },
-      h('p', {}, t('{email} — tu es « {me} »', { email: session.email, me })),
       ...agendaButtons(),
-      h('button', { type: 'button', className: 'ghost', onclick: openName }, icon('pencil'), t('Changer mon nom affiché')),
       h('button', { type: 'button', className: 'ghost', onclick: signOut }, icon('log-out'), t('Se déconnecter'))),
     h('div', { className: 'actions' }, h('button', { type: 'button', className: 'primary', onclick: closeDialog }, t('Fermer')))));
-}
-
-// Le nom affiché est celui de son membre : le changer le renomme, et ses tâches suivent.
-// S'être pris pour un autre membre se corrige à part.
-function openName() {
-  const input = h('input', { value: me, maxLength: 40, autocomplete: 'off' });
-  const error = h('p', { className: 'hint error', role: 'alert' });
-  const rename = async (e) => {
-    e.preventDefault();
-    const button = e.submitter;
-    if (input.value.trim() === me) return closeDialog();
-    if (!signedIn()) {
-      error.textContent = t('Reconnecte-toi à Google pour gérer les membres.');
-      return;
-    }
-    button.disabled = true;
-    error.textContent = '';
-    try {
-      await saveMember({ from: me, to: input.value });
-      closeDialog();
-      toast(t('Tu t\'appelles maintenant « {me} »', { me }));
-    } catch (failure) {
-      error.textContent = failure.message;
-      button.disabled = false;
-    }
-  };
-  openDialog(h('div', {},
-    heading('pencil', t('Changer mon nom affiché')),
-    !readOnly && h('form', { noValidate: true, onsubmit: rename },
-      h('label', {}, t('Nom affiché'), input),
-      h('p', { className: 'hint' }, t('Tous ceux qui partagent la feuille voient ce nom. Tes tâches te suivent.')),
-      error,
-      h('button', { type: 'submit', className: 'primary' }, t('Enregistrer'))),
-    h('button', { type: 'button', className: 'link', onclick: () => { closeDialog(); changeIdentity(); } }, t('Ce n\'est pas toi ? Choisir un autre membre')),
-    h('div', { className: 'actions' }, h('button', { type: 'button', className: 'ghost', onclick: closeDialog }, t('Fermer')))));
 }
 
 // Sans réseau, le nom d'avant est remis : le tableau doit rester lisible.

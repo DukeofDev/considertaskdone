@@ -35,7 +35,7 @@ Tip: in Chrome's ⋮ menu, "Add to Home screen" creates an icon.
 | Any task | Long press | All details, and editing |
 | The page | Pull down, or ↻ | Refresh |
 
-You have 5 seconds to undo a gesture. A deleted task stays in the sheet, marked as cancelled. The 🎨 button changes the colours.
+You have 5 seconds to undo a gesture. A deleted task stays in the sheet, marked as cancelled. Settings (⚙️) holds the colours and light or dark mode.
 
 ### Members and recurring tasks
 
@@ -113,7 +113,7 @@ Astuce : dans le menu ⋮ de Chrome, « Ajouter à l'écran d'accueil » crée u
 | N'importe quelle tâche | Appui long | Tous les détails, et modification |
 | La page | Tirer vers le bas, ou ↻ | Actualiser |
 
-Tu as 5 secondes pour annuler un geste. Une tâche supprimée reste dans la feuille avec le statut « Annulé ». Le bouton 🎨 change les couleurs.
+Tu as 5 secondes pour annuler un geste. Une tâche supprimée reste dans la feuille avec le statut « Annulé ». Les réglages (⚙️) contiennent les couleurs et le mode clair ou sombre.
 
 ### Membres et tâches qui reviennent
 

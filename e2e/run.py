@@ -108,10 +108,17 @@ def demo(browser, errors):
     expect(page.locator('[data-section="search"] .card')).to_have_count(1)
 
     page.locator('[data-tab="home"]').click()
-    page.locator('#palette').click()
+    css = lambda name: page.evaluate(f"getComputedStyle(document.documentElement).getPropertyValue('--{name}').trim()")
+    assert css('bg') == '#141518'                              # sombre par défaut, même si l'appareil est en clair
+    page.locator('#settings').click()
+    page.locator('#mode').select_option('light')
+    assert css('bg') == '#f4f4f5'
     page.get_by_role('button', name='Framboise').click()
-    expect(page.locator('#themes')).to_be_visible()
-    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#be185d'
+    expect(page.get_by_role('button', name='Framboise')).to_have_attribute('aria-pressed', 'true')
+    assert css('accent') == '#be185d', css('accent')
+    page.locator('#mode').select_option('auto')
+    assert css('bg') == '#f4f4f5'
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
 
     page.locator('#add').click()                               # membres : ajout, renommage, suppression
     page.locator('input[name="Tâche"]').fill('brouillon gardé')
@@ -691,11 +698,11 @@ def offline(browser, errors):
     assert len(tasks) == 3 and tasks[1][5] == 'Fait' and tasks[2][1] == 'écrite sans réseau' and tasks[2][0] == 'T-002', tasks
 
     fake.down = True                                                     # sans réseau, « qui je suis » ne perd rien
-    page.locator('#settings').click()
-    page.get_by_role('button', name='Changer mon nom affiché').click()
-    page.get_by_label('Nom affiché').fill('Alexandre')
-    page.get_by_role('button', name='Enregistrer').click()
-    expect(page.locator('#dialog .error')).to_contain_text('Pas de réseau')
+    page.get_by_role('button', name='Membres').click()
+    page.get_by_role('button', name='Renommer Alex').click()
+    page.get_by_label('Nouveau nom de Alex').fill('Alexandre')
+    page.get_by_role('button', name='OK').click()
+    expect(page.locator('#people .error')).to_contain_text('Pas de réseau')
     page.get_by_role('button', name='Choisir un autre membre').click()
     expect(page.locator('#toast')).to_contain_text('Pas de réseau')
     page.reload()
@@ -984,14 +991,12 @@ def barres_systeme(browser, errors):
     height = page.viewport_size['height']
     box = lambda selector: page.locator(selector).first.bounding_box()
     assert box('#boardname')['y'] >= 40, box('#boardname')
-    assert box('#settings, #palette')['y'] >= 40, box('#palette')
+    assert box('#settings')['y'] >= 40, box('#settings')
     page.evaluate('scrollTo(0, document.body.scrollHeight); 0')
     assert box('#boardname')['y'] >= 40, box('#boardname')          # l'en-tête reste collé sous la barre
     tab, add, tabs = box('#tabs button'), box('#add'), box('#tabs')
     assert tab['y'] + tab['height'] <= height - 30, (tab, height)   # au-dessus de la barre de navigation
     assert add['y'] + add['height'] <= tabs['y'], (add, tabs)
-    page.locator('#palette').click()
-    assert box('#themes')['y'] >= box('header')['y'] + box('header')['height'] - 2, (box('#themes'), box('header'))
     shot(page, 'barres-systeme')
     print('OK  barres d\'Android : en-tête, onglets et bouton hors des barres système')
 
@@ -1073,8 +1078,7 @@ def english(browser, errors):
     opened(page)
     only_english(page, 'google home')
     page.locator('#settings').click()
-    page.get_by_role('button', name='Change my display name').click()
-    only_english(page, 'display name')
+    only_english(page, 'settings')
     page.locator('#dialog').get_by_role('button', name='Close').click()
     page.locator('#add').click()
     page.locator('input[name="Tâche"]').fill('Call the garage')
@@ -1575,15 +1579,13 @@ def accueil(browser, errors):
         shot(page, f'accueil-{theme}')
         page.locator('#settings').click()
         reglages = page.locator('#dialog')
-        for parti in ['Membres', 'Aide', 'Changer de tableau', 'Changer qui je suis']:
+        for parti in ['Membres', 'Aide', 'Changer de tableau', 'Changer qui je suis', 'Changer mon nom affiché']:
             expect(reglages.get_by_role('button', name=parti, exact=True)).to_have_count(0)
         expect(reglages.locator('a[href*="docs.google.com"]')).to_have_count(0)
         expect(reglages).not_to_contain_text('feuille Google')
+        expect(reglages).not_to_contain_text('tu es «')
         page.wait_for_timeout(500)
         shot(page, f'reglages-{theme}')
-        reglages.get_by_role('button', name='Changer mon nom affiché').click()
-        page.wait_for_timeout(500)
-        shot(page, f'nom-{theme}')
         reglages.get_by_role('button', name='Fermer').click()
         page.get_by_role('button', name='Aide', exact=True).click()
         page.wait_for_timeout(1900)
@@ -1595,37 +1597,30 @@ def accueil(browser, errors):
     page.get_by_role('button', name='ConsiderTaskDone').click()
     opened(page)
 
-    # Changer mon nom affiché : un vrai renommage, les tâches suivent.
+    # Se renommer (dans Membres) : les tâches suivent.
     tabs = fake.sheets['feuille1']['tabs']
     people = lambda: next(r for r in tabs['Schéma'] if r[:2] == ['Tâches', 'Assigné à'])[5]
     def ouvrir():
-        page.locator('#settings').click()
-        page.locator('#dialog').get_by_role('button', name='Changer mon nom affiché').click()
-    page.get_by_role('button', name='Membres').click()
+        page.get_by_role('button', name='Membres').click()
+    ouvrir()
     page.locator('#newperson').fill('Robin')
     page.get_by_role('button', name='Ajouter un membre').click()
     expect(page.locator('.people tr[data-name="Robin"]')).to_be_visible()
-    page.locator('#people').get_by_role('button', name='Terminé').click()
-    ouvrir()
-    nom = page.get_by_label('Nom affiché')
-    expect(nom).to_have_value('Alex')
-    nom.fill('robin')
-    page.get_by_role('button', name='Enregistrer').click()
-    expect(page.locator('#dialog .error')).to_contain_text('déjà')
-    nom.fill('Alexandre')
+    page.get_by_role('button', name='Renommer Alex').click()
+    page.get_by_label('Nouveau nom de Alex').fill('robin')
+    page.get_by_role('button', name='OK').click()
+    expect(page.locator('#people .error')).to_contain_text('déjà')
+    page.get_by_label('Nouveau nom de Alex').fill('Alexandre')
     row = next(r for r in tabs['Schéma'] if r[:2] == ['Tâches', 'Assigné à'])
     row[5] = 'Non assigné, Zoé, Alex, Robin'                   # entre-temps, la liste a changé ailleurs
-    page.get_by_role('button', name='Enregistrer').click()
-    expect(page.locator('#toast')).to_contain_text('« Alexandre »')
-    expect(page.locator('#dialog')).to_be_hidden()
+    page.get_by_role('button', name='OK').click()
+    expect(page.locator('.people tr[data-name="Alexandre"] .me')).to_be_visible()
+    page.locator('#people').get_by_role('button', name='Terminé').click()
     assert people() == 'Non assigné, Zoé, Alexandre, Robin', people()
     assert tabs['Tâches'][1][3] == 'Alexandre', tabs['Tâches'][1]
     expect(page.locator('[data-section="mine"] .card', has_text='garage')).to_have_count(1)
     page.reload()
     opened(page)
-    page.locator('#settings').click()
-    expect(page.locator('#dialog')).to_contain_text('tu es « Alexandre »')
-    page.locator('#dialog').get_by_role('button', name='Fermer').click()
 
     # Choisir un autre membre : même si le prénom Google correspond à un membre, on le demande.
     ouvrir()
@@ -1648,7 +1643,7 @@ def accueil(browser, errors):
     page.reload()
     expect(page.locator('.banner')).to_contain_text('Lecture seule')
     ouvrir()
-    expect(page.get_by_label('Nom affiché')).to_have_count(0)
+    expect(page.get_by_role('button', name='Renommer Alexandre')).to_have_count(0)
     expect(page.get_by_role('button', name='Choisir un autre membre')).to_be_visible()
     print('OK  accueil : membres, tableaux et aide à portée ; nom affiché renommé ou autre membre choisi')
 
