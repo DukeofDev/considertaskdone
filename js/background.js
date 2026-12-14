@@ -1,6 +1,8 @@
 // Gestes faits sur le widget Android, appliqués sans écran (widget.html) avec les mêmes règles que l'appli.
-// Entrée : WidgetHost.input() → { actions: [{ n, board, id, name, at }], board, token, updated, day }.
-// Sortie : WidgetHost.done() ← { state, handled, pending, cancelAlarms, notice } ; state null : ne rien changer.
+// Le même passage, sans widget, programme les rappels des tâches arrivées dans la feuille entre-temps.
+// Entrée : WidgetHost.input() → { actions: [{ n, board, id, name, at }], board, token, updated, day,
+//   alarms: [{ id, extra }] (rappels déjà programmés), until (fin de l'essai) }.
+// Sortie : WidgetHost.done() ← { state, handled, pending, cancelAlarms, scheduleAlarms, notice } ; state null : ne rien changer.
 import { store } from './dom.js';
 import { createStore } from './store.js';
 import { createLocal, deviceDb, retryable } from './local.js';
@@ -9,7 +11,7 @@ import { sheetLanguage } from './sheetlang.js';
 import { sessionKeeper } from './session.js';
 import { identity } from './google.js';
 import { changesFor, isOpen } from './actions.js';
-import { desiredAlarms } from './alarms.js';
+import { syncSheetAlarms } from './alarms.js';
 import { widgetFor } from './widget.js';
 import { splitKey } from './boards.js';
 import { t } from './i18n.js';
@@ -23,8 +25,8 @@ const STILL_WANTED = {
   claim: (task) => isOpen(task) && (!task['Assigné à'] || task['Assigné à'] === UNASSIGNED),
 };
 
-async function run({ actions = [], board: shown = '', token = null, updated = '', day = '' }) {
-  const out = { state: null, handled: [], pending: 0, cancelAlarms: [], notice: '' };
+async function run({ actions = [], board: shown = '', token = null, updated = '', day = '', alarms = [], until }) {
+  const out = { state: null, handled: [], pending: 0, cancelAlarms: [], scheduleAlarms: [], notice: '' };
   let session = store.get('session');
   // Personne de connecté : les gestes n'ont plus de destinataire.
   if (!session) return { ...out, handled: actions.map((a) => a.n) };
@@ -70,8 +72,6 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
       out.pending += await repo.pending();
       return null;
     }
-    const alarms = () => desiredAlarms(view.tasks, { me, board: id }).map((n) => n.id);
-    const before = alarms();
     let fresh = true, gone = false;
     const reload = async () => {
       fresh = true;
@@ -112,8 +112,6 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
       try { await repo.catchUp(); } catch (error) { if (mine.length) notices.push(error.message); }
       view = await repo.cached();
     }
-    const after = new Set(alarms());
-    out.cancelAlarms.push(...before.filter((n) => !after.has(n)));
     out.pending += view.pending;
     return {
       fresh, gone,
@@ -131,6 +129,13 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
     // Une feuille n'a pas répondu : le widget garde l'heure de sa dernière vraie mise à jour.
     out.state = JSON.stringify(kept.every((r) => r.fresh) ? state : { ...state, updated, day });
   }
+  // Les rappels : les mêmes règles que dans l'appli, Android ne fait qu'exécuter. Un tableau non lu garde les siens.
+  await syncSheetAlarms({
+    getPending: async () => ({ notifications: alarms }),
+    cancel: async ({ notifications }) => { out.cancelAlarms.push(...notifications.map((n) => n.id)); },
+    schedule: async ({ notifications }) => { out.scheduleAlarms.push(...notifications); },
+    checkPermissions: async () => ({ display: 'granted' }), // Android refuse de lui-même sinon
+  }, alive.map(({ sheet }) => ({ board: sheet.id, me: sheet.me, tasks: sheet.tasks, until })));
   out.notice = notices.join('\n');
   return out;
 }
@@ -144,7 +149,7 @@ if (host) {
     } catch (error) {
       // Rien n'est tenu pour traité : le téléphone réessaiera.
       console.warn(error);
-      out = { state: null, handled: [], pending: 1, cancelAlarms: [], notice: '' };
+      out = { state: null, handled: [], pending: 1, cancelAlarms: [], scheduleAlarms: [], notice: '' };
     }
     host.done(JSON.stringify(out));
   })();

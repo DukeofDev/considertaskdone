@@ -152,6 +152,19 @@ test('alarmes : chaque tableau sonne, et on ne retire que celles des tableaux do
   assert.deepEqual(boardsOf(plugin), ['b']);
 });
 
+test('alarmes : un rappel en retard (alarme inexacte) reste, sauf si la tâche est faite', async () => {
+  const plugin = fakeAlarms();
+  const tasks = [task({ 'Rappel ?': 'Oui', 'Échéance': '2027-01-10 10:00' })];
+  const sheet = (now, list = tasks) => [{ board: 'a', me: 'Sam', now, tasks: list }];
+  await syncSheetAlarms(plugin, sheet(new Date(2027, 0, 1)));
+  const count = plugin.pending.size;
+  assert.ok(count > 0);
+  await syncSheetAlarms(plugin, sheet(new Date(2027, 0, 10, 10, 5))); // l'heure est passée, Android n'a pas encore sonné
+  assert.equal(plugin.pending.size, count);
+  await syncSheetAlarms(plugin, sheet(new Date(2027, 0, 10, 10, 5), [{ ...tasks[0], 'Statut': 'Fait' }]));
+  assert.equal(plugin.pending.size, 0);
+});
+
 test('alarmes : le plafond vaut pour l\'ensemble, les plus proches d\'abord', async () => {
   const plugin = fakeAlarms();
   const now = new Date(2027, 0, 1);
