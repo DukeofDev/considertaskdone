@@ -227,8 +227,19 @@ class FakeGoogle:
         if not self.rights(sid): return reply({'error': {'message': 'The caller does not have permission'}}, 403)
         sheet = self.sheets[sid]
         if req.method == 'GET' and '/values/' not in path:
-            return reply({'properties': {'title': sheet['title']}, 'sheets': [{'properties': {'sheetId': i, 'title': t}} for i, t in enumerate(sheet['tabs'])]})
+            return reply({'properties': {'title': sheet['title']}, 'sheets': [{'properties': {'sheetId': i, 'title': t}} for i, t in enumerate(sheet['tabs'])],
+                          'developerMetadata': sheet.get('meta', [])})
         if req.method == 'POST' and self.rights(sid) != 'writer': return reply({'error': {'message': 'read only'}}, 403)
+        if path.endswith(f'{sid}:batchUpdate') and 'createDeveloperMetadata' in req.post_data_json['requests'][0]:
+            entries = sheet.setdefault('meta', [])
+            entry = req.post_data_json['requests'][0]['createDeveloperMetadata']['developerMetadata']
+            entries.append({**entry, 'metadataId': len(entries) + 1})
+            return reply({})
+        if path.endswith(f'{sid}:batchUpdate') and 'updateDeveloperMetadata' in req.post_data_json['requests'][0]:
+            change = req.post_data_json['requests'][0]['updateDeveloperMetadata']
+            wanted = change['dataFilters'][0]['developerMetadataLookup']['metadataId']
+            next(m for m in sheet['meta'] if m['metadataId'] == wanted).update(change['developerMetadata'])
+            return reply({})
         if path.endswith(f'{sid}:batchUpdate'):                        # insertion d'une ligne
             insert, write = req.post_data_json['requests']
             rows = list(sheet['tabs'].values())[write['updateCells']['start']['sheetId']]
@@ -1320,6 +1331,149 @@ def arriere_plan(browser, errors):
     assert row('T-002')[5] == 'À faire' and out['state'] is None and out['pending'] == 0, out
     print('OK  widget en arrière-plan : fait, annulé, reporté, pris, hors ligne puis envoyé, conflit, jeton refusé')
 
+# Faux module Android de l'essai et de l'achat : mêmes réponses que LicensePlugin.java, gardées d'un rechargement à l'autre.
+LICENSE = """(() => {
+  const DAY = 86400000;
+  const read = () => JSON.parse(localStorage.getItem('__license') || 'null');
+  const write = (s) => localStorage.setItem('__license', JSON.stringify(s));
+  if (!read()) write({ start: Date.now() - 10 * DAY, sheet: {}, owned: false, pending: false, email: '' });
+  window.__license = { set: (change) => write({ ...read(), ...change }), buy: 'owned', opened: [] };
+  window.__notes = [];
+  const listeners = [];
+  const answer = (data = {}) => {
+    const s = read();
+    if ('email' in data) s.email = data.email;
+    if (data.sheetStart) s.sheet[data.email] = Math.min(s.sheet[data.email] || Infinity, data.sheetStart);
+    write(s);
+    const start = Math.min(s.start, s.sheet[s.email] || Infinity);
+    const state = s.owned ? 'owned' : Date.now() >= start + 30 * DAY ? 'expired' : 'trial';
+    return { enforced: true, state, start, end: start + 30 * DAY, daysLeft: Math.max(0, Math.ceil((start + 30 * DAY - Date.now()) / DAY)),
+      owned: s.owned, pending: s.pending, price: '2,99 $', regularPrice: '12,99 $', play: true };
+  };
+  window.__license.change = (change) => { window.__license.set(change); for (const fn of listeners) fn(answer()); };
+  window.Capacitor.Plugins.License = {
+    status: async (data) => answer(data), refresh: async (data) => answer(data),
+    buy: async () => { setTimeout(() => window.__license.change({ [window.__license.buy]: true }), 20); return answer(); },
+    openWeb: async ({ url }) => { window.__license.opened.push(url); return { opened: true }; },
+    addListener: (name, fn) => listeners.push(fn),
+  };
+  window.Capacitor.Plugins.LocalNotifications = {
+    checkPermissions: async () => ({ display: 'granted' }),
+    getPending: async () => ({ notifications: window.__notes }),
+    schedule: async ({ notifications }) => { window.__notes.push(...notifications); },
+    cancel: async ({ notifications }) => { window.__notes = window.__notes.filter((n) => !notifications.some((c) => c.id === n.id)); },
+  };
+})();"""
+
+def essai(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    page.add_init_script(ANDROID + LICENSE)
+    page.reload()
+    day = 86400000
+    now = lambda: page.evaluate('Date.now()')
+    license = lambda change: page.evaluate('(c) => window.__license.set(c)', change)
+    change = lambda values: page.evaluate('(c) => window.__license.change(c)', values)
+    notices = lambda: page.evaluate("window.__notes.filter((n) => n.extra.app === 'considertaskdone-essai').length")
+    paywall = page.locator('.welcome .paywall')
+
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    sheet = fake.sheets['feuille1']
+    for _ in range(50):                                        # sa date d'essai, cachée dans la feuille
+        if sheet.get('meta'): break
+        page.wait_for_timeout(100)
+    [entry] = sheet['meta']
+    assert entry['metadataKey'] == 'essai:alex@exemple.test' and entry['visibility'] == 'PROJECT', entry
+    assert list(sheet['tabs']) == ['Tâches', 'Schéma'], list(sheet['tabs'])       # le modèle de la feuille ne change pas
+    expect(page.locator('.banner.trial')).to_have_count(0)    # 20 jours : rien sur l'accueil
+    assert notices() == 2
+    add(page, 'avant la fin', 'T-001')
+
+    page.locator('#settings').click()                          # acheter avant la fin reste possible
+    expect(page.locator('#dialog')).to_contain_text('encore 20 jours')
+    page.locator('#license').click()
+    expect(page.locator('#dialog #unlock')).to_have_text('Débloquer · 2,99 $')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    expect(page.locator('#dialog')).to_be_hidden()
+
+    license({'start': now() - 27 * day})
+    page.reload()
+    opened(page)
+    expect(page.locator('.banner.trial')).to_contain_text('encore 3 jours')
+    shot(page, 'essai-fin-proche')
+
+    fake.down = True                                           # un ajout hors ligne, pas encore envoyé
+    page.locator('#add').click()
+    page.locator('input[name="Tâche"]').fill('écrite hors ligne')
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text("Gardée sur l'appareil")
+    fake.down = False
+    # Réinstallation : le téléphone repart à zéro, la feuille se souvient d'il y a 40 jours.
+    sheet['meta'][0]['metadataValue'] = datetime.fromtimestamp(now() / 1000 - 40 * 86400).astimezone().isoformat()
+    license({'start': now(), 'sheet': {}})
+    page.reload()
+    expect(paywall.locator('h1')).to_have_text("Ton mois d'essai est terminé")
+    for hidden in ('#tabs', '#add', '#settings', '#refresh'):
+        expect(page.locator(hidden)).to_be_hidden()
+    expect(page.locator('.card')).to_have_count(0)
+    expect(page.locator('#unlock')).to_have_text('Débloquer · 2,99 $')
+    expect(paywall).to_contain_text('prix courant : 12,99 $')
+    expect(paywall).to_contain_text('app.considertaskdone.com')
+    for _ in range(50):                                        # les données ne sont pas prises en otage
+        if any(r[1] == 'écrite hors ligne' for r in sheet['tabs']['Tâches'][1:]): break
+        page.wait_for_timeout(100)
+    assert [r[1] for r in sheet['tabs']['Tâches'][1:]] == ['avant la fin', 'écrite hors ligne'], sheet['tabs']['Tâches']
+    assert notices() == 0
+    page.locator('#openweb').click()
+    page.wait_for_timeout(100)
+    assert page.evaluate('window.__license.opened') == [SITE]
+    shot(page, 'achat')
+
+    fake.down = True                                           # sans réseau : toujours l'écran d'achat
+    page.reload()
+    expect(paywall.locator('h1')).to_be_visible()
+    fake.down = False
+    page.locator('#restore').click()
+    expect(page.locator('#toast')).to_contain_text('Aucun achat trouvé')
+
+    page.evaluate("window.__license.buy = 'pending'")          # paiement en attente
+    page.locator('#unlock').click()
+    expect(paywall).to_contain_text('Achat en attente')
+    expect(page.locator('#unlock')).to_be_disabled()
+    change({'pending': False, 'owned': True})                  # confirmé par Google Play
+    opened(page)
+    expect(page.locator('#toast')).to_contain_text('débloquée')
+    expect(page.locator('.banner.trial')).to_have_count(0)
+    page.locator('#settings').click()
+    expect(page.locator('#dialog')).to_contain_text('Appli débloquée')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    page.reload()                                              # l'achat est gardé
+    opened(page)
+
+    change({'owned': False})                                   # remboursé
+    expect(paywall.locator('h1')).to_be_visible()
+    change({'owned': True})
+    opened(page)
+
+    dark = visitor(browser, errors, FakeGoogle(), dark=True, lang='en-US')
+    dark.add_init_script(ANDROID + LICENSE + "window.__license.set({ start: Date.now() - 31 * 86400000 });")
+    dark.reload()
+    expect(dark.locator('.paywall h1')).to_have_text('Your one-month trial has ended')   # même sans connexion
+    only_english(dark, 'paywall')
+    shot(dark, 'achat-sombre-anglais')
+
+    web = visitor(browser, errors, FakeGoogle())               # le site : gratuit, rien de tout ça
+    web.locator('#signin').click()
+    web.locator('#create').click()
+    opened(web)
+    web.locator('#settings').click()
+    expect(web.locator('#license')).to_have_count(0)
+    expect(web.locator('.paywall, .banner.trial')).to_have_count(0)
+    print('OK  essai et achat : date par personne dans la feuille, écran d\'achat, attente, remboursement, web libre')
+
 def invitation_android(browser, errors):
     fake = FakeGoogle()
     shared_board(fake)
@@ -1674,6 +1828,7 @@ with sync_playwright() as p:
     english(browser, errors)
     frictions(browser, errors)
     widget(browser, errors)
+    essai(browser, errors)
     invitation_android(browser, errors)
     confirmation(browser, errors)
     arriere_plan(browser, errors)

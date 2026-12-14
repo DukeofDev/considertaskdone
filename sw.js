@@ -22,6 +22,7 @@ const FILES = [
   './js/interpret.js',
   './js/invite.js',
   './js/join.js',
+  './js/license.js',
   './js/local.js',
   './js/members.js',
   './js/memory.js',

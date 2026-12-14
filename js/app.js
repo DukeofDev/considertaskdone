@@ -25,6 +25,7 @@ import { sheetLanguage } from './sheetlang.js';
 import { connected, sessionKeeper } from './session.js';
 import { helpPanel, reportLink } from './help.js';
 import { helpDot, openTour } from './guide.js';
+import { createLicense } from './license.js';
 import { inviteFrom, inviteDetails, inviteFromUrl, inviteLink, inAppBrowser, intentLink, sendInvite, copyLink, shareSheet } from './invite.js';
 import { welcomeSteps, confirmSteps, otherAppSteps, joinedPanel, progress, joinHelp } from './join.js';
 
@@ -152,7 +153,7 @@ function ring() {
   const plugin = alarmsPlugin();
   if (!plugin || demo) return;
   alarmQueue = alarmQueue
-    .then(() => (board && session ? syncAlarms(plugin, tasks.map((t) => ({ ...t })), { me, board: board.id }) : null))
+    .then(() => (board && session ? syncAlarms(plugin, tasks.map((t) => ({ ...t })), { me, board: board.id, until: license.until() }) : null))
     .catch((error) => toast(t('Alarmes non programmées. {reason}', { reason: error.message })));
 }
 
@@ -186,6 +187,39 @@ function followWidget() {
 }
 
 widgetPlugin()?.addListener('action', (action) => { tapped = action; followWidget(); });
+
+// ---------- Essai et déblocage (appli Android seulement, voir license.js) ----------
+const knownBoards = () => (session ? store.get(userKey('boards'), []).map((b) => b.id) : []);
+const license = createLicense({
+  plugin: inApp() && !demo ? window.Capacitor.Plugins?.License : null,
+  notifications: alarmsPlugin,
+  user: () => session?.email,
+  boards: knownBoards,
+  google: { fetchFn: keeper.fetch((...request) => fetch(...request)), token },
+  site,
+  ui: {
+    screen: (...content) => screen(...content),
+    dialog: (content) => openDialog(content),
+    close: () => closeDialog(),
+    onClose: (then) => dialog.addEventListener('close', then, { once: true }),
+    closeAll: () => { peopleBox.close(); closeDialog(); },
+    toast: (message) => toast(message),
+    silence: () => silence(),
+    signOut: () => signOut(),
+    open: () => start(),
+    reschedule: () => { if (repo) mirror(); },
+    async flush() {
+      if (!signedIn()) return 0;
+      let count = 0;
+      for (const id of knownBoards()) {
+        const local = boardStore(id);
+        await local.sync().catch(() => {});
+        count += await local.pending();
+      }
+      return count;
+    },
+  },
+});
 
 // ---------- Miroir Google Agenda ----------
 const mirrorOn = () => !demo && Boolean(session) && store.get(userKey('agenda'), false);
@@ -326,6 +360,7 @@ async function refresh({ quiet = false } = {}) {
     show(data);
     if (!quiet) toast(t('À jour'));
     await catchUp();
+    license.sheets();
     mirror();
     return data;
   } catch (error) {
@@ -340,7 +375,7 @@ async function refresh({ quiet = false } = {}) {
 // Les tâches récurrentes dont l'échéance est passée font apparaître la suivante, cochées ou non.
 // Pas par write() : son rattrapage d'erreur relance refresh(), qui nous rappellerait en boucle.
 async function catchUp() {
-  if (readOnly) return;
+  if (readOnly || !repo) return;
   const current = repo;
   writes++;
   revision++;
@@ -653,6 +688,7 @@ function render() {
   main.dataset.view = ui.tab; // sur grand écran, chaque onglet a sa disposition
   main.replaceChildren(...[
     demo && h('p', { className: 'banner' }, t('Mode démo : données fictives, rien n\'est envoyé à Google.')),
+    license.banner(),
     readOnly && h('p', { className: 'banner' }, t('Lecture seule : cette feuille t\'est partagée sans droit de modification.')),
     syncBanner(),
     ...content,
@@ -668,6 +704,7 @@ function chrome(visible) {
 
 // `bare` : l'écran de connexion, sans en-tête.
 function screen(...content) {
+  if (license.blocked() && !content[0]?.matches?.('.paywall')) return; // essai terminé : rien ne recouvre l'écran d'achat
   repo = null;
   chrome(false);
   document.body.classList.remove('bare');
@@ -871,6 +908,7 @@ async function signOut() {
   await Promise.all(stores.map((s) => s.clear()));
   store.set('session', null);
   session = null;
+  license.leave();
   await silence();
   widgetPlugin()?.update({ state: '' }).catch(() => {});
   closeDialog();
@@ -914,6 +952,7 @@ function askIdentity(names, { current = null, joining = null } = {}) {
 }
 
 function showBoard(id, candidate, { title, canEdit }, data) {
+  if (license.blocked()) return; // l'essai a fini pendant l'ouverture
   board = { id, title };
   repo = candidate;
   readOnly = !canEdit;
@@ -925,6 +964,7 @@ function showBoard(id, candidate, { title, canEdit }, data) {
   waiting = data.pending;
   render();
   showOnWidget(); // dès l'ouverture, même hors ligne
+  license.sheets();
   followWidget(); // toucher reçu avant que le tableau soit là
 }
 
@@ -999,6 +1039,7 @@ function openSettings() {
     h('div', { className: 'group' }, h('label', { className: 'language' }, h('span', {}, icon('globe'), 'Langue / Language'),
       h('select', { id: 'language', onchange: (e) => switchLanguage(e.target.value) },
         option('fr', 'Français', getLang() === 'fr'), option('en', 'English', getLang() === 'en')))),
+    license.settings(),
     h('div', { className: 'group' }, reportLink()),
     !demo && h('div', { className: 'group' },
       h('p', {}, t('{email} — tu es « {me} »', { email: session.email, me })),
@@ -1079,8 +1120,9 @@ async function start() {
   }
   const invite = pendingInvite();
   if (invite && inOtherApp) return showOtherApp();
+  api = googleApi(); // avant l'écran d'achat : les changements en attente s'envoient quand même
+  if (await license.check()) return;
   if (!session) return invite ? showInvite() : showWelcome();
-  api = googleApi();
   if (invite) return openInvite();
   const expired = t('Ta connexion a expiré. Reconnecte-toi.');
   const active = store.get(userKey('active'));

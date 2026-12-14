@@ -15,13 +15,14 @@ function alarmId(text) {
 
 const when = (date) => date.toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-export function desiredAlarms(tasks, { me, board, now = new Date() }) {
+// `until` (appli Android en période d'essai) : rien ne se programme après la fin de l'essai (voir license.js).
+export function desiredAlarms(tasks, { me, board, now = new Date(), until }) {
   return tasks.flatMap((task) => {
     const due = dueDate(task);
     if (!due || !isOpen(task) || task['Assigné à'] !== me) return [];
     return reminders(task).map(({ minutes }) => ({ task, due, at: new Date(due.getTime() - minutes * 60000) }));
   })
-    .filter(({ at }) => at > now)
+    .filter(({ at }) => at > now && !(at >= until))
     .sort((a, b) => a.at - b.at)
     .slice(0, MAX)
     .map(({ task, due, at }) => {
