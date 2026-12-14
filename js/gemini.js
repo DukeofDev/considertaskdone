@@ -2,7 +2,7 @@
 import { COLUMNS, UNASSIGNED, matchName } from './schema.js';
 import { parseDue, formatDate, formatDateTime, addDays } from './dates.js';
 import { t, getLang } from './i18n.js';
-import { parseLocal } from './quick.js';
+import { parseLocal, questions } from './quick.js';
 
 export const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
@@ -126,7 +126,8 @@ export async function interpret(text, { key, choices, now = new Date(), fetch: f
   const local = parseDue(text, now);
   const fallback = { 'Tâche': local.title, ...(local.due && { 'Échéance': local.due }) };
   // Sans Gemini, l'appareil fait de son mieux avec des mots-clés.
-  const giveUp = (warning) => ({ source: 'local', fields: sanitize(parseLocal(text, { choices, now, lang: getLang() }), choices), warning });
+  const unsure = (date) => questions(text, { choices, now, lang: getLang(), date });
+  const giveUp = (warning) => ({ source: 'local', fields: sanitize(parseLocal(text, { choices, now, lang: getLang() }), choices), questions: unsure(), warning });
   if (!key) return giveUp(t('Analyse faite sur ton appareil : vérifie les champs.'));
 
   const body = JSON.stringify({
@@ -147,7 +148,7 @@ export async function interpret(text, { key, choices, now = new Date(), fetch: f
         const answer = json.candidates[0].content.parts[0].text;
         console.debug('Réponse Gemini', model, answer); // console du navigateur seulement
         const fields = sanitize(JSON.parse(answer), choices);
-        return { source: 'gemini', fields: { ...fallback, ...fields } };
+        return { source: 'gemini', fields: { ...fallback, ...fields }, questions: unsure(fields['Échéance']?.slice(0, 10)) };
       }
       if (status !== 404 && status !== 429 && status < 500) break;
     } catch {

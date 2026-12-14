@@ -2,6 +2,7 @@
 import { h, select, option } from './dom.js';
 import { UNASSIGNED } from './schema.js';
 import { t, label, fromLabel, fieldName, locale } from './i18n.js';
+import { formatDate, hasPassed, orderHours, spokenTime } from './dates.js';
 
 const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
 const split = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
@@ -20,6 +21,70 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
   const participants = h('div', { className: 'checks' });
   const others = h('input', { name: 'Participants', placeholder: t('Séparés par des virgules') });
   const members = () => choices['Assigné à'].filter((n) => n !== UNASSIGNED);
+
+  // Ce qui reste flou est demandé, jamais deviné : rien n'est ajouté sans réponse.
+  const asked = h('div', { className: 'ask', 'aria-live': 'polite' });
+  const spokenHour = h('small', { className: 'spoken-time hint' });
+  let pending = [];
+  let settled = ''; // l'échéance déjà confirmée : on ne la redemande pas
+  const showHour = () => { spokenHour.textContent = time.value ? spokenTime(time.value) : ''; };
+  const day = (due) => {
+    const [y, m, d] = due.slice(0, 10).split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  const wording = ({ field, options }) => {
+    if (field === 'Échéance') {
+      const hour = options[0].slice(11);
+      const [hh, mm] = hour.split(':').map(Number);
+      return {
+        legend: t('{hour} : matin ou soir ?', { hour: t('{h} h', { h: `${hh % 12 || 12}` }) + (mm ? ` ${String(mm).padStart(2, '0')}` : '') }),
+        choices: options.map((due) => `${day(due)} · ${spokenTime(due.slice(11))}`),
+      };
+    }
+    if (field === 'Priorité') return { legend: t('Priorité haute ?'), choices: [t('Oui, haute'), t('Non')] };
+    return { legend: t('Quelle catégorie ?'), choices: options.map((v) => label(field, v)) };
+  };
+  function apply(field, value) {
+    if (field === 'Échéance') setDue(value);
+    else form.elements[field].value = value;
+  }
+  function draw() {
+    asked.replaceChildren(...pending.map((question) => {
+      const words = wording(question);
+      return h('fieldset', {}, h('legend', {}, words.legend), ...question.options.map((value, i) => h('button', {
+        type: 'button', className: 'ghost',
+        onclick: () => {
+          apply(question.field, value);
+          if (question.field === 'Échéance') settled = value;
+          drop(question.field);
+        },
+      }, words.choices[i])));
+    }));
+  }
+  function drop(field) {
+    pending = pending.filter((q) => q.field !== field);
+    draw();
+  }
+  function ask(questions, aloud) {
+    pending = questions;
+    // Le plus plausible est déjà rempli ; la réponse le confirme ou le change.
+    for (const { field, options } of pending) apply(field, options[0]);
+    draw();
+    if (!pending.length || !aloud || !globalThis.speechSynthesis) return;
+    const words = wording(pending[0]);
+    const phrase = new SpeechSynthesisUtterance(words.legend);
+    phrase.lang = locale();
+    speechSynthesis.cancel();
+    speechSynthesis.speak(phrase);
+  }
+  // Heure saisie à la main, déjà passée aujourd'hui alors que celle du soir ne l'est pas.
+  function missedEvening(due) {
+    const now = new Date();
+    const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})$/.exec(due);
+    if (!m || m[1] !== formatDate(now) || +m[2] < 1 || +m[2] > 11 || !hasPassed(due, now)) return null;
+    const evening = `${m[1]} ${+m[2] + 12}:${m[3]}`;
+    return hasPassed(evening, now) ? null : orderHours(due, evening, now);
+  }
 
   // Les membres sont des cases ; les autres noms restent en texte libre.
   function setParticipants(value) {
@@ -40,13 +105,15 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
     const m = /^(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?/.exec(value);
     date.value = m?.[1] ?? '';
     time.value = m?.[2] ?? '';
+    showHour();
   }
 
-  const run = async () => {
+  const run = async (aloud = false) => {
     const text = title.value.trim();
     if (!text) return;
     status.textContent = t('Analyse en cours…');
-    const { fields, warning, source } = await analyze(text);
+    const { fields, warning, source, questions = [] } = await analyze(text);
+    settled = '';
     for (const [name, value] of Object.entries(fields)) {
       if (name === 'Échéance') setDue(value);
       else if (name === 'Fréquence du rappel') setReminders(value);
@@ -58,8 +125,9 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
       }
     }
     understood.replaceChildren(h('strong', {}, t('Voici ce que j\'ai compris')),
-      ...Object.entries(fields).map(([k, v]) => h('span', { className: 'chip' }, t('{field} : {value}', { field: fieldName(k), value: label(k, v) }))));
+      ...Object.entries(fields).filter(([k]) => !questions.some((q) => q.field === k)).map(([k, v]) => h('span', { className: 'chip' }, t('{field} : {value}', { field: fieldName(k), value: label(k, v) }))));
     status.textContent = [source === 'gemini' ? '' : warning, t('Vérifie, corrige au besoin, puis touche Ajouter.')].filter(Boolean).join(' ');
+    ask(questions, aloud);
   };
 
   let mic = null;
@@ -77,7 +145,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
         const { text } = await phone.listen({ language: locale(), prompt: t('Parle maintenant…') });
         if (!text) return; // fenêtre refermée sans rien dire
         title.value = text;
-        await run();
+        await run(true);
       } catch (error) {
         if (error.code === 'UNAVAILABLE') useKeyboard();
         else status.textContent = t('Je n\'ai rien entendu. Réessaie.');
@@ -97,7 +165,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
       rec.lang = locale();
       mic.classList.add('listening');
       status.textContent = t('Parle maintenant…');
-      rec.onresult = (e) => { title.value = [...e.results].map((r) => r[0].transcript).join(' ').trim(); run(); };
+      rec.onresult = (e) => { title.value = [...e.results].map((r) => r[0].transcript).join(' ').trim(); run(true); };
       rec.onerror = async (e) => {
         if (!['not-allowed', 'service-not-allowed'].includes(e.error)) status.textContent = t('Je n\'ai rien entendu. Réessaie.');
         else if (mayAsk && await askMic()) dictate(false);
@@ -122,13 +190,27 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
 
   const assignees = () => (form.elements['Type']?.value === 'Rendez-vous' ? choices['Assigné à'].filter((v) => v !== UNASSIGNED) : choices['Assigné à']);
 
-  const form = h('form', { onsubmit: (e) => { e.preventDefault(); onSubmit(read(), initial); } },
+  function submit(event) {
+    event.preventDefault();
+    const values = read();
+    const missed = !pending.length && values['Échéance'] !== settled && (!editing || values['Échéance'] !== initial['Échéance'])
+      && missedEvening(values['Échéance']);
+    if (missed) ask([{ field: 'Échéance', options: missed }]);
+    if (pending.length) {
+      status.textContent = t('Réponds d\'abord à la question.');
+      asked.scrollIntoView({ block: 'center' });
+      return;
+    }
+    onSubmit(values, initial);
+  }
+
+  const form = h('form', { onsubmit: submit },
     h('h2', {}, editing ? t('Modifier {id}', { id: task['ID'] }) : t('Nouvelle tâche')),
     h('div', { className: 'titlerow' }, field(fieldName('Tâche'), title), mic),
-    !editing && h('button', { type: 'button', className: 'ghost analyze', onclick: run }, t('Analyser le message')),
-    understood, status,
+    !editing && h('button', { type: 'button', className: 'ghost analyze', onclick: () => run() }, t('Analyser le message')),
+    understood, status, asked,
     h('div', { className: 'grid' },
-      field(t('Date'), date), field(t('Heure'), time),
+      field(t('Date'), date), h('div', {}, field(t('Heure'), time), spokenHour),
       h('div', {}, field(fieldName('Assigné à'), pick('Assigné à')),
         h('button', { type: 'button', className: 'link small', onclick: onMembers }, t('👥 Membres'))),
       field(fieldName('Priorité'), pick('Priorité', true)),
@@ -150,6 +232,10 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
       h('button', { type: 'button', className: 'ghost', onclick: onClose }, t('Fermer')),
       h('button', { type: 'submit', className: 'primary' }, editing ? t('Enregistrer') : t('Ajouter'))));
 
+  // Corriger un champ à la main répond à la question qui le concerne.
+  time.addEventListener('input', () => { showHour(); drop('Échéance'); });
+  date.addEventListener('input', () => drop('Échéance'));
+  for (const name of ['Catégorie', 'Priorité']) form.elements[name].addEventListener('change', () => drop(name));
   setDue(task['Échéance'] ?? '');
   setReminders(task['Fréquence du rappel'] ?? '');
   setParticipants(task['Participants'] ?? '');

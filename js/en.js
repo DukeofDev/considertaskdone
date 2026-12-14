@@ -223,4 +223,10 @@ export default {
   "Bien joué !": "Nice work!",
   "Ça avance !": "Making progress!",
   "Super !": "Great!",
+  "{hour} : matin ou soir ?": "{hour}: morning or evening?",
+  "{h} h": "{h} o'clock",
+  "Priorité haute ?": "High priority?",
+  "Oui, haute": "Yes, high",
+  "Quelle catégorie ?": "Which category?",
+  "Réponds d'abord à la question.": "Answer the question first.",
 };

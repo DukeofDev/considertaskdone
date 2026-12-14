@@ -1,6 +1,6 @@
 // Analyse d'une dictée sur l'appareil, sans clé : date, priorité, récurrence, rappel, membres,
 // type et catégorie, repérés par mots-clés. Prudente : au moindre doute, le texte reste dans le titre.
-import { parseDue } from './dates.js';
+import { parseDue, hourOptions } from './dates.js';
 import { UNASSIGNED } from './schema.js';
 
 // Sans accents ni majuscules, lettre pour lettre : les positions restent celles du texte.
@@ -78,7 +78,7 @@ const WORDS = {
   },
 };
 
-export function parseLocal(text, { choices, now = new Date(), lang = 'fr' }) {
+function read(text, { choices, lang }) {
   const words = WORDS[lang === 'en' ? 'en' : 'fr'];
   const original = text.normalize('NFC').trim();
   let rest = original;
@@ -117,6 +117,7 @@ export function parseLocal(text, { choices, now = new Date(), lang = 'fr' }) {
     break;
   }
 
+  let maybe = null; // un mot comme « important » au milieu de la phrase : priorité ou simple mot ?
   for (const [value, explicit, loose] of words.priority) {
     if ((match = find(explicit))) { set('Priorité', value); replace(match); break; }
     if (loose && (match = find(loose))) {
@@ -124,6 +125,7 @@ export function parseLocal(text, { choices, now = new Date(), lang = 'fr' }) {
       const head = plain(rest).slice(0, match.index);
       const tail = plain(rest).slice(match.index + match[0].length);
       if (/(^|[,;:.!])\s*$/.test(head) && /^\s*([,;:.!]|$)/.test(tail)) replace(match);
+      else if (value === 'Haute' && allowed('Priorité', value)) maybe = value;
       break;
     }
   }
@@ -144,12 +146,28 @@ export function parseLocal(text, { choices, now = new Date(), lang = 'fr' }) {
   if (about.length) out['Participants'] = about.map((a) => a.name).join(', ');
 
   if (find(words.type)) set('Type', 'Rendez-vous');
-  const category = words.category.find(([, pattern]) => find(`(?:${pattern})`));
-  if (category) set('Catégorie', category[0]);
+  const categories = words.category.filter(([value, pattern]) => allowed('Catégorie', value) && find(`(?:${pattern})`)).map(([value]) => value);
+  if (categories.length) set('Catégorie', categories[0]);
 
-  const { due, title } = parseDue(tidy(rest), now, lang);
+  return { out, original, rest: tidy(rest), categories, maybe };
+}
+
+export function parseLocal(text, { choices, now = new Date(), lang = 'fr' }) {
+  const { out, original, rest } = read(text, { choices, lang });
+  const { due, title } = parseDue(rest, now, lang);
   if (due) out['Échéance'] = due;
   return { 'Tâche': tidy(title) || original, ...out };
+}
+
+// Ce qu'il vaut mieux demander que deviner. Le premier choix de chaque question est le plus plausible.
+export function questions(text, { choices, now = new Date(), lang = 'fr', date = null }) {
+  const { rest, categories, maybe } = read(text, { choices, lang });
+  const hours = hourOptions(rest, now, lang, date);
+  return [
+    hours && { field: 'Échéance', options: hours },
+    categories.length > 1 && { field: 'Catégorie', options: categories },
+    maybe && { field: 'Priorité', options: [maybe, ''] },
+  ].filter(Boolean);
 }
 
 // Les virgules et les blancs laissés par les mots retirés.

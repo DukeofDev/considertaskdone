@@ -22,6 +22,10 @@ SPEECH = """window.SpeechRecognition = window.webkitSpeechRecognition = class {
     else this.onresult({ results: [[{ transcript: window.__said }]] });
     this.onend(); }, 20); } };"""
 
+def confirme(page):
+    """Une heure dite sans matin ni soir : on touche le premier choix proposé."""
+    page.locator('.ask button').first.click()
+
 def shot(page, name):
     if SHOTS: page.screenshot(path=str(SHOTS / f'{name}.png'))
 
@@ -72,6 +76,7 @@ def demo(browser, errors):
     expect(page.locator('.chips')).to_contain_text("Voici ce que j'ai compris")
     expect(page.locator('.card', has_text='garage')).to_have_count(0)
     shot(page, 'dictee')
+    confirme(page)
     page.get_by_role('button', name='Ajouter', exact=True).click()
     expect(card(page, 'mine', 'appeler le garage')).to_have_count(1)
 
@@ -862,6 +867,53 @@ def frictions(browser, errors):
     assert heard == [{'language': 'fr-CA', 'prompt': 'Parle maintenant…'}], heard
     print('OK  appli Android : connexion gardée, hors ligne, dictée du téléphone')
 
+def confirmation(browser, errors):
+    page = new_page(browser, errors)
+    page.add_init_script("speechSynthesis.speak = (u) => (window.__spoken ??= []).push(u.text); speechSynthesis.cancel = () => {};")
+    page.clock.set_fixed_time(datetime(2026, 12, 13, 15, 0))
+    page.goto(URL + '?demo')
+    ask, time = page.locator('.ask'), page.locator('input[name="time"]')
+    add_button = page.get_by_role('button', name='Ajouter', exact=True)
+
+    page.locator('#add').click()                               # dictée : « 8 h » demain, matin ou soir ?
+    page.evaluate("window.__said = 'appeler le plombier demain à 8h'")
+    page.locator('.mic').click()
+    expect(ask).to_contain_text('matin ou soir')
+    expect(ask.get_by_role('button')).to_have_count(2)
+    assert page.evaluate('window.__spoken')[0].startswith('8 h'), 'question dite à voix haute'
+    shot(page, 'matin-ou-soir')
+    add_button.click()                                         # pas de réponse : rien n'est ajouté
+    expect(page.locator('dialog[open] form')).to_be_visible()
+    expect(page.locator('.card', has_text='plombier')).to_have_count(0)
+    ask.get_by_role('button', name='8 h du soir').click()
+    expect(time).to_have_value('20:00')
+    expect(ask).to_be_empty()
+    expect(page.locator('.spoken-time')).to_have_text('8 h du soir')
+    add_button.click()
+    expect(page.locator('.card', has_text='plombier')).to_contain_text('20:00')
+
+    page.locator('#add').click()                               # écrit : 8 h aujourd'hui est déjà passé
+    page.locator('input[name="Tâche"]').fill('nourrir le chat')
+    page.locator('input[name="date"]').fill('2026-12-13')
+    time.fill('08:00')
+    add_button.click()
+    expect(ask.get_by_role('button')).to_have_count(2)
+    ask.get_by_role('button', name='8 h du matin').click()     # voulu : on ne redemande pas
+    add_button.click()
+    expect(page.locator('dialog[open] form')).to_have_count(0)
+
+    page.locator('#add').click()                               # autre champ à deux sens ; corriger à la main répond
+    page.evaluate("window.__said = 'payer la facture du dentiste'")
+    page.locator('.mic').click()
+    ask.get_by_role('button', name='Finances').click()
+    expect(page.locator('select[name="Catégorie"]')).to_have_value('Finances')
+    page.locator('input[name="Tâche"]').fill('dentiste à 9h')
+    page.get_by_role('button', name='Analyser le message').click()
+    expect(ask).to_contain_text('matin ou soir')
+    time.fill('09:30')
+    expect(ask).to_be_empty()
+    print('OK  confirmation : matin ou soir, catégorie à deux sens, saisie à la main')
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     errors = []
@@ -880,6 +932,7 @@ with sync_playwright() as p:
     barres_systeme(browser, errors)
     english(browser, errors)
     frictions(browser, errors)
+    confirmation(browser, errors)
     browser.close()
 server.shutdown()
 # Les 403 volontaires du scénario de partage apparaissent dans la console.
