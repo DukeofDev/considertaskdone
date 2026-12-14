@@ -756,6 +756,8 @@ function showBoard(id, candidate, { title, canEdit }, data) {
   choices = withMe(data.choices);
   waiting = data.pending;
   render();
+  showOnWidget(); // dès l'ouverture, même hors ligne
+  followWidget(); // toucher reçu avant que le tableau soit là
 }
 
 // Après un affichage depuis l'appareil : droits, contenu et identité vérifiés auprès de Google.

@@ -879,7 +879,9 @@ def frictions(browser, errors):
 
 WIDGET = """window.__widget = [];
 window.Capacitor.Plugins.Widget = { update: async (o) => { window.__widget.push(o.state); },
-  addListener: async (name, fn) => { window.__tap = fn; } };"""
+  addListener: async (name, fn) => { window.__tap = fn;
+  const early = localStorage.getItem('__early');   // toucher gardé par Android pendant que l'appli démarre
+  if (early) { localStorage.removeItem('__early'); setTimeout(() => fn({ name: early }), 0); } } };"""
 
 def widget(browser, errors):
     fake = FakeGoogle()
@@ -904,6 +906,12 @@ def widget(browser, errors):
     page.evaluate("window.__tap({ name: 'open', taskId: 'T-002' })")   # toucher une ligne
     expect(page.locator('#dialog .detail h2')).to_have_text('appeler le garage')
     page.locator('#dialog').evaluate('d => d.close()')
+    page.evaluate("localStorage.setItem('__early', 'add')")   # appli fermée : le toucher arrive avant le tableau
+    page.reload()
+    expect(page.locator('#dialog input[name="Tâche"]')).to_be_visible()
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    sent_again = sent()['items']                              # le widget est rafraîchi dès l'ouverture
+    assert [i['title'] for i in sent_again] == ['appeler le garage'], sent_again
 
     page.locator('.card', has_text='garage').first.locator('.check').click()
     expect(page.locator('#toast')).to_be_visible()
