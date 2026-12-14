@@ -45,6 +45,10 @@ export function sheetsApi(token, fetchFn = (...a) => fetch(...a)) {
         ],
       });
     },
+    // Le nom du fichier lui-même : tous ceux qui le partagent le voient.
+    async rename(id, title) {
+      await call(`${SHEETS}/${id}:batchUpdate`, 'POST', { requests: [{ updateSpreadsheetProperties: { properties: { title }, fields: 'title' } }] });
+    },
     async addTab(id, title) {
       await call(`${SHEETS}/${id}:batchUpdate`, 'POST', { requests: [{ addSheet: { properties: { title } } }] });
       tabIds.clear();

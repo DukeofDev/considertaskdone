@@ -2,6 +2,7 @@
 import { h, select, option } from './dom.js';
 import { helpDot } from './guide.js';
 import { icon } from './icons.js';
+import { swatch } from './ui.js';
 import { UNASSIGNED } from './schema.js';
 import { t, label, fromLabel, fieldName, locale } from './i18n.js';
 import { formatDate, hasPassed, orderHours, spokenTime } from './dates.js';
@@ -9,7 +10,8 @@ import { formatDate, hasPassed, orderHours, spokenTime } from './dates.js';
 const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
 const split = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
 
-export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit, onClose }) {
+// `sheets` (plusieurs tableaux) : { list: [{ id, title, color }], selected, onChange(id) }.
+export function taskForm({ task, choices, editing, analyze, sheets, onMembers, onSubmit, onClose }) {
   const input = (name, props = {}) => h('input', { name, value: task[name] ?? '', ...props });
   const pick = (name, optional = false) => select(name, optional ? ['', ...choices[name]] : choices[name], task[name], {}, (v) => label(name, v));
   const field = (text, control) => h('label', {}, h('span', {}, text), control);
@@ -182,7 +184,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
   const read = () => {
     const data = new FormData(form);
     const out = {};
-    for (const [name, value] of data) if (!['date', 'time', 'reminder', 'participant', 'Participants'].includes(name)) out[name] = String(value).trim();
+    for (const [name, value] of data) if (!['tableau', 'date', 'time', 'reminder', 'participant', 'Participants'].includes(name)) out[name] = String(value).trim();
     if (out['Lieu']) out['Lieu'] = fromLabel('Lieu', out['Lieu']);
     out['Échéance'] = date.value ? `${date.value} ${time.value || '09:00'}` : '';
     out['Fréquence du rappel'] = data.getAll('reminder').join(', ');
@@ -206,8 +208,25 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
     onSubmit(values, initial);
   }
 
+  const places = () => choices['Lieu'].map((v) => option(label('Lieu', v)));
+  const placeList = h('datalist', { id: 'lieux' }, places());
+
+  // Où va la tâche : en tête, pour qu'on le voie avant d'écrire. Une tâche existante ne change pas de tableau.
+  const colorFor = (id) => sheets.list.find((s) => s.id === id)?.color;
+  let dot = sheets && swatch(colorFor(sheets.selected));
+  const where = sheets && (editing
+    ? h('p', { className: 'sheettag' }, dot, sheets.list.find((s) => s.id === sheets.selected)?.title)
+    : h('label', { className: 'sheetpick' }, h('span', {}, t('Tableau')), h('span', { className: 'row' }, dot,
+      h('select', { name: 'tableau', onchange: (e) => {
+        const next = swatch(colorFor(e.target.value));
+        dot.replaceWith(next);
+        dot = next;
+        sheets.onChange(e.target.value);
+      } }, sheets.list.map((s) => option(s.id, s.title, s.id === sheets.selected))))));
+
   const form = h('form', { onsubmit: submit },
     h('h2', {}, editing ? t('Modifier {id}', { id: task['ID'] }) : t('Nouvelle tâche')),
+    where,
     h('div', { className: 'titlerow' }, field(fieldName('Tâche'), title), mic, helpDot('dictee')),
     !editing && h('button', { type: 'button', className: 'ghost analyze', onclick: () => run() }, t('Analyser le message')),
     understood, status, asked,
@@ -221,7 +240,7 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
     h('details', { open: editing },
       h('summary', {}, t('Plus de détails')),
       field(fieldName('Lieu'), input('Lieu', { list: 'lieux', value: label('Lieu', task['Lieu'] ?? '') })),
-      h('datalist', { id: 'lieux' }, choices['Lieu'].map((v) => option(label('Lieu', v)))),
+      placeList,
       field(fieldName('Durée estimée (min)'), input('Durée estimée (min)', { type: 'number', min: 0, inputMode: 'numeric' })),
       h('div', { className: 'grid' },
         field(fieldName('Récurrente ?'), pick('Récurrente ?')), field(fieldName('Fréquence'), pick('Fréquence', true)),
@@ -254,6 +273,24 @@ export function taskForm({ task, choices, editing, analyze, onMembers, onSubmit,
     choices = { ...choices, 'Assigné à': next };
     fillAssignees(renamed[assigned] ?? assigned);
     setParticipants(chosen.join(', '));
+  };
+  // Autre tableau choisi : ses listes et ses membres remplacent les précédents, ce qui est tapé reste.
+  form.setSheet = (next, me, before) => {
+    const assigned = form.elements['Assigné à'].value;
+    const chosen = chosenParticipants();
+    const reminded = [...reminders.querySelectorAll('input:checked')].map((el) => el.value);
+    choices = next;
+    for (const [name, optional] of [['Priorité', true], ['Type'], ['Catégorie', true], ['Fréquence', true], ['Récurrente ?'], ['Rappel ?']]) {
+      const el = form.elements[name];
+      const values = optional ? ['', ...choices[name]] : choices[name];
+      const keep = values.includes(el.value) ? el.value : values[0];
+      el.replaceChildren(...values.map((v) => option(v, v ? label(name, v) : '—', v === keep)));
+    }
+    fillAssignees(assigned !== before && assignees().includes(assigned) ? assigned : me);
+    setParticipants(chosen.join(', '));
+    setReminders(reminded.join(', '));
+    placeList.replaceChildren(...places());
+    drop('Catégorie');
   };
   const initial = read();
   return form;

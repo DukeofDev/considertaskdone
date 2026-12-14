@@ -18,7 +18,12 @@ const SORTS = {
 
 export const sort = (tasks, key = 'due') => [...tasks].sort(SORTS[key] ?? byDue);
 
-export const involves = (t, me) => t['Assigné à'] === me || (t['Type'] === 'Rendez-vous' && list(t['Participants']).includes(me));
+// `me` : mon nom, ou (avec plusieurs tableaux) une fonction qui le donne pour la tâche.
+const nameFor = (me, t) => (typeof me === 'function' ? me(t) : me);
+export const involves = (t, me) => {
+  const name = nameFor(me, t);
+  return t['Assigné à'] === name || (t['Type'] === 'Rendez-vous' && list(t['Participants']).includes(name));
+};
 
 export function home(tasks, me, now = new Date()) {
   const open = sort(tasks.filter(isOpen));
@@ -32,7 +37,7 @@ export function home(tasks, me, now = new Date()) {
   return {
     done,
     overdue,
-    tasks: rest.filter((t) => t['Type'] !== 'Rendez-vous' && t['Assigné à'] === me),
+    tasks: rest.filter((t) => t['Type'] !== 'Rendez-vous' && t['Assigné à'] === nameFor(me, t)),
     appointments: rest.filter((t) => t['Type'] === 'Rendez-vous' && involves(t, me)),
     unassigned: rest.filter(isUnassigned),
   };

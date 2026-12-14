@@ -2,32 +2,44 @@
 import { isOpen } from './actions.js';
 import { UNASSIGNED } from './schema.js';
 import { involves } from './views.js';
+import { taskKey } from './boards.js';
 import { formatDate, formatDateTime, addDays } from './dates.js';
 import { t } from './i18n.js';
 
-export function widgetState(tasks, { me, now = new Date(), board = '', readOnly = false, ticked = [] }) {
+export const widgetState = (tasks, { me, now = new Date(), board = '', readOnly = false, ticked = [] }) =>
+  widgetFor([{ id: board, tasks, me, readOnly, ticked }], { now, board });
+
+// Tous les tableaux connectés dans la même liste : [{ id, title, tasks, me, readOnly, ticked }].
+// `board` : le tableau que le téléphone tient pour affiché (voir TasksWidget.java).
+export function widgetFor(sheets, { now = new Date(), board = '' } = {}) {
   const today = formatDate(now), last = addDays(today, 30);
-  const all = tasks
-    .map((task) => {
+  const several = sheets.length > 1;
+  const readOnly = sheets.every((s) => s.readOnly);
+  const all = sheets
+    .flatMap((sheet) => sheet.tasks.map((task) => {
       const free = !task['Assigné à'] || task['Assigné à'] === UNASSIGNED;
-      return { task, date: task['Échéance'].slice(0, 10), free, mine: involves(task, me) || free };
-    })
+      return { sheet, task, date: task['Échéance'].slice(0, 10), free, mine: involves(task, sheet.me) || free };
+    }))
     .sort((a, b) => a.task['Échéance'].localeCompare(b.task['Échéance']));
-  const item = ({ task, date, mine }, act) => ({
-    id: task['ID'], title: task['Tâche'], date, time: task['Échéance'].slice(11),
-    who: [me, '', UNASSIGNED].includes(task['Assigné à']) ? '' : task['Assigné à'], mine, act,
-  });
+  const item = ({ sheet, task, date, mine }, act) => {
+    const who = [sheet.me, '', UNASSIGNED].includes(task['Assigné à']) ? '' : task['Assigné à'];
+    return {
+      id: several ? taskKey(sheet.id, task['ID']) : task['ID'], title: task['Tâche'], date, time: task['Échéance'].slice(11),
+      // Le nom du tableau, seulement quand il y en a plusieurs.
+      who: [several && sheet.title, who].filter(Boolean).join(' · '), mine, act: sheet.readOnly ? '' : act,
+    };
+  };
   // Cochées aujourd'hui : gardées sous les autres, un deuxième toucher les remet à faire.
   // `ticked` : cochées depuis ce widget, gardées même si elles sont à quelqu'un d'autre.
   const done = all
-    .filter(({ task, date, mine }) => (mine || ticked.includes(task['ID'])) && date && task['Statut'] === 'Fait' && task['Terminé le'].startsWith(today))
+    .filter(({ sheet, task, date, mine }) => (mine || sheet.ticked?.includes(task['ID'])) && date && task['Statut'] === 'Fait' && task['Terminé le'].startsWith(today))
     .slice(0, 20)
     .map((entry) => ({ ...item(entry, ''), done: today }));
   const open = all
     // Un retard ne reste affiché que s'il me regarde ; les jours à venir apparaîtront le moment venu.
     .filter(({ task, date, mine }) => isOpen(task) && date && date <= last && (date >= today || mine))
     .slice(0, 60 - done.length)
-    .map((entry) => item(entry, entry.task['Assigné à'] === me ? 'postpone' : entry.free ? 'claim' : ''));
+    .map((entry) => item(entry, entry.task['Assigné à'] === entry.sheet.me ? 'postpone' : entry.free ? 'claim' : ''));
   return {
     board,
     readOnly,

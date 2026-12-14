@@ -167,7 +167,9 @@ class FakeGoogle:
             self.calendars.append({**req.post_data_json, 'id': 'agenda1'})
             return reply(self.calendars[-1])
         eid = path.split('/events/')[1] if '/events/' in path else None
-        if req.method == 'GET': return reply({'items': list(self.events.values())})
+        if req.method == 'GET':                                  # comme Google : seulement les événements du tableau demandé
+            board = re.search(r'privateExtendedProperty=board=([^&]+)', unquote(req.url)).group(1)
+            return reply({'items': [e for e in self.events.values() if e['extendedProperties']['private']['board'] == board]})
         if req.method == 'DELETE':
             del self.events[eid]
             return reply({})
@@ -229,6 +231,9 @@ class FakeGoogle:
         if req.method == 'GET' and '/values/' not in path:
             return reply({'properties': {'title': sheet['title']}, 'sheets': [{'properties': {'sheetId': i, 'title': t}} for i, t in enumerate(sheet['tabs'])]})
         if req.method == 'POST' and self.rights(sid) != 'writer': return reply({'error': {'message': 'read only'}}, 403)
+        if path.endswith(f'{sid}:batchUpdate') and 'updateSpreadsheetProperties' in req.post_data_json['requests'][0]:
+            sheet['title'] = req.post_data_json['requests'][0]['updateSpreadsheetProperties']['properties']['title']
+            return reply({})
         if path.endswith(f'{sid}:batchUpdate'):                        # insertion d'une ligne
             insert, write = req.post_data_json['requests']
             rows = list(sheet['tabs'].values())[write['updateCells']['start']['sheetId']]
@@ -709,7 +714,7 @@ def offline(browser, errors):
     fake.denied = False
     page.locator('#signin').click()
     expect(page.locator('#signin')).to_have_count(0)
-    page.get_by_role('button', name='ConsiderTaskDone').click()
+    page.locator('.boardcard', has_text='ConsiderTaskDone').click()
     opened(page)
 
     fake.down = True                                                     # se déconnecter prévient d'abord
@@ -1358,6 +1363,7 @@ def invitation_android(browser, errors):
     expect(page.locator('.welcome')).to_contain_text('Invitation envoyée par Sam')   # déjà connectée : droit à l'étape 2
     expect(page.locator('#dialog')).to_be_hidden()
     page.locator('#accept').click()
+    expect(page.locator('#dialog .joined .colors button[aria-pressed="true"]')).to_have_count(1)   # deuxième tableau : sa couleur
     page.locator('#dialog .joined').get_by_role('button', name='Voir les tâches').click()
     expect(page.locator('#boardname')).to_have_text('Chalet')
 
@@ -1416,6 +1422,319 @@ def confirmation(browser, errors):
     time.fill('09:30')
     expect(ask).to_be_empty()
     print('OK  confirmation : matin ou soir, catégorie à deux sens, saisie à la main')
+
+def rows(fake, sid):
+    return fake.sheets[sid]['tabs']['Tâches'][1:]
+
+def rename_board(page, old, new):
+    """Depuis « Choisir un tableau » : le crayon de la carte."""
+    page.get_by_role('button', name=f'Modifier « {old} »').click()
+    page.locator('input[name="boardtitle"]').fill(new)
+    page.locator('#dialog').get_by_role('button', name='Renommer').click()
+
+def second_board(page, color=None):
+    page.get_by_role('button', name='Changer de tableau').click()
+    page.locator('#create').click()
+    expect(page.locator('#dialog')).to_contain_text("s'affiche maintenant avec tes autres tableaux")
+    if color:
+        page.locator(f'#dialog .colors button[data-color="{color}"]').click()
+    page.locator('#dialog').get_by_role('button', name='OK').click()
+
+def add_in(page, board, title, time='23:59', date=None):
+    page.locator('#add').click()
+    page.locator('select[name="tableau"]').select_option(label=board)
+    page.locator('input[name="Tâche"]').fill(title)
+    page.locator('input[name="date"]').fill(date or '2027-01-10')
+    page.locator('input[name="time"]').fill(time)
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text(f'Ajoutée dans « {board} »')
+
+def multi(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    add_dated(page, 'sortir les bacs', '09:00', 'T-001')
+    page.locator('#dialog button', has_text='Plus tard').click()
+    expect(page.locator('.sheetbar, .sheettag')).to_have_count(0)          # un seul tableau : rien ne change
+    stored = "JSON.parse(localStorage.getItem('tp.boards.alex@exemple.test'))"
+    page.evaluate(f"localStorage.setItem('tp.boards.alex@exemple.test', JSON.stringify({stored}.map(({{ id, title }}) => ({{ id, title }}))))")
+    page.reload()                                                           # liste d'une version d'avant : sans couleur
+    opened(page)
+    assert page.evaluate(f"{stored}.map((b) => b.color)") == ['7']
+    page.locator('#add').click()
+    expect(page.locator('select[name="tableau"]')).to_have_count(0)
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+
+    page.get_by_role('button', name='Changer de tableau').click()
+    rename_board(page, 'ConsiderTaskDone', 'Famille')
+    expect(page.locator('.boardcard', has_text='Famille')).to_be_visible()
+    expect(page.locator('#toast')).to_contain_text('« Famille »')
+    assert fake.sheets['feuille1']['title'] == 'Famille'                    # la feuille elle-même : les autres le voient
+    page.locator('.boardcard').click()
+    expect(page.locator('#boardname')).to_have_text('Famille')
+
+    second_board(page, color=None)
+    swatches = lambda: page.evaluate("JSON.parse(localStorage.getItem('tp.boards.alex@exemple.test')).map(b => [b.id, b.color])")
+    assert swatches() == [['feuille1', '7'], ['feuille2', '10']], swatches()   # proposée : une couleur libre
+    expect(page.locator('#boardname')).to_have_text('ConsiderTaskDone')       # le nouveau est montré
+    assert fake.sheets['feuille2']['title'] == 'ConsiderTaskDone'              # « Famille » a libéré le nom
+    expect(page.locator('.sheetbar button')).to_have_count(3)
+    expect(page.locator('.card', has_text='bacs')).to_have_count(0)
+    page.get_by_role('button', name='Changer de tableau').click()
+    page.get_by_role('button', name='Modifier « ConsiderTaskDone »').click()
+    page.keyboard.press('Escape')                                             # fermée au clavier : la liste reste
+    expect(page.locator('#dialog')).to_be_hidden()
+    expect(page.locator('.boardrow')).to_have_count(2)
+    page.get_by_role('button', name='Modifier « ConsiderTaskDone »').click()
+    page.wait_for_timeout(400)
+    shot(page, 'multi-modifier')
+    expect(page.locator('#dialog')).to_contain_text('toutes les personnes qui la partagent verront le nouveau nom')
+    page.locator('input[name="boardtitle"]').fill('Travail')
+    page.locator('#dialog').get_by_role('button', name='Renommer').click()
+    expect(page.locator('.boardrow')).to_have_count(2)
+    shot(page, 'multi-liste')
+    page.locator('#allboards').click()
+    expect(page.locator('#boardname')).to_have_text('Tous les tableaux')
+    expect(card(page, 'mine', 'bacs').locator('.sheettag')).to_have_text('Famille')
+
+    page.get_by_role('button', name='Membres').click()                        # chacun ses membres
+    expect(page.locator('#dialog')).to_contain_text('Membres de quel tableau ?')
+    page.locator('#dialog .boardcard', has_text='Travail').click()
+    page.locator('#newperson').fill('Robin')
+    page.get_by_role('button', name='Ajouter un membre').click()
+    expect(page.locator('.people tr[data-name="Robin"]')).to_be_visible()
+    page.get_by_role('button', name='Terminé').click()
+
+    page.locator('#add').click()
+    sheet = page.locator('select[name="tableau"]')
+    assert sheet.locator('option').all_inner_texts() == ['Famille', 'Travail']
+    page.locator('input[name="Tâche"]').fill('préparer la réunion')
+    robin = page.locator('select[name="Assigné à"] option[value="Robin"]')
+    sheet.select_option(label='Travail')
+    expect(robin).to_have_count(1)
+    page.locator('select[name="Assigné à"]').select_option('Robin')
+    sheet.select_option(label='Famille')                                      # Robin n'y est pas : la tâche revient à moi
+    expect(robin).to_have_count(0)
+    expect(page.locator('select[name="Assigné à"]')).to_have_value('Alex')
+    sheet.select_option(label='Travail')
+    expect(page.locator('input[name="Tâche"]')).to_have_value('préparer la réunion')   # ce qui est tapé reste
+    page.locator('input[name="date"]').fill('2027-01-10')
+    page.locator('input[name="time"]').fill('14:00')
+    page.wait_for_timeout(400)
+    shot(page, 'multi-ajout')
+    page.get_by_role('button', name='Ajouter', exact=True).click()
+    expect(page.locator('#toast')).to_contain_text('Ajoutée dans « Travail » : T-001')
+    assert [r[1] for r in rows(fake, 'feuille2')] == ['préparer la réunion'] and [r[1] for r in rows(fake, 'feuille1')] == ['sortir les bacs']
+    expect(card(page, 'mine', 'réunion').locator('.sheettag')).to_have_text('Travail')
+    shot(page, 'multi-accueil')
+
+    page.locator('#settings').click()                                         # un agenda, une couleur par tableau
+    page.locator('#agenda').click()
+    page.locator('#authorize').click()
+    expect(page.locator('#dialog')).to_contain_text('2 tâches copiées')
+    page.locator('#dialog button', has_text='OK').click()
+    def agenda_(count=None):
+        for _ in range(60):
+            found = {(e['extendedProperties']['private']['board'], e['extendedProperties']['private']['taskId']): (i, e.get('colorId')) for i, e in fake.events.items()}
+            if count is None or count(found): return found
+            page.wait_for_timeout(100)
+        raise AssertionError(fake.events)
+    before = agenda_()
+    assert {k: c for k, (_, c) in before.items()} == {('feuille1', 'T-001'): '7', ('feuille2', 'T-001'): '10'}, before
+    assert len(fake.calendars) == 1
+
+    page.get_by_role('button', name='Changer de tableau').click()             # couleur modifiable : mêmes événements
+    page.get_by_role('button', name='Modifier « Travail »').click()
+    page.locator('#dialog .colors button[data-color="11"]').click()
+    expect(page.locator('#dialog .colors button[aria-pressed="true"]')).to_have_attribute('data-color', '11')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    page.locator('#allboards').click()
+    after = agenda_(lambda f: f.get(('feuille2', 'T-001'), ('', ''))[1] == '11')
+    assert {k: i for k, (i, _) in after.items()} == {k: i for k, (i, _) in before.items()} and after[('feuille1', 'T-001')][1] == '7', (before, after)
+
+    page.set_viewport_size({'width': 230, 'height': 844})                    # rangée trop étroite : le filtre choisi reste visible
+    page.locator('.sheetbar button', has_text='Travail').click()
+    expect(page.locator('.sheetbar button[aria-pressed="true"]')).to_be_in_viewport(ratio=0.95)
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.locator('.sheetbar button', has_text='Famille').click()              # filtre par tableau, gardé
+    expect(page.locator('#boardname')).to_have_text('Famille')
+    expect(page.locator('.card', has_text='réunion')).to_have_count(0)
+    page.reload()
+    expect(page.locator('#boardname')).to_have_text('Famille')
+    expect(page.locator('.card', has_text='bacs').first).to_be_visible()
+    expect(page.locator('.card', has_text='réunion')).to_have_count(0)
+    page.locator('.sheetbar button', has_text='Tous').click()
+    page.reload()
+    expect(card(page, 'mine', 'réunion')).to_be_visible()
+    expect(card(page, 'mine', 'bacs')).to_be_visible()
+    page.locator('[data-tab="all"]').click()
+    expect(page.locator('[data-section="allTasks"] .card')).to_have_count(2)
+    shot(page, 'multi-toutes')
+    page.locator('[data-tab="search"]').click()
+    page.locator('#query').fill('réunion')
+    expect(page.locator('[data-section="search"] .card .sheettag')).to_have_text('Travail')
+    page.locator('[data-tab="home"]').click()
+
+    card(page, 'mine', 'réunion').locator('.check').click()                   # même numéro T-001 : la bonne feuille
+    expect(card(page, 'done', 'réunion')).to_be_visible()
+    agenda_(lambda f: list(f) == [('feuille1', 'T-001')])
+    assert rows(fake, 'feuille2')[0][5] == 'Fait' and rows(fake, 'feuille1')[0][5] == 'À faire'
+
+    fake.down = True                                                          # sans réseau : les deux copies de l'appareil
+    page.reload()
+    expect(card(page, 'mine', 'bacs')).to_be_visible()
+    expect(card(page, 'done', 'réunion')).to_be_visible()
+    card(page, 'done', 'réunion').locator('.check').click()
+    expect(page.locator('.banner')).to_contain_text('1 changement en attente')
+    assert rows(fake, 'feuille2')[0][5] == 'Fait'
+    page.get_by_role('button', name='Changer de tableau').click()
+    page.get_by_role('button', name='Modifier « Famille »').click()
+    page.locator('input[name="boardtitle"]').fill('Maison')
+    page.locator('#dialog').get_by_role('button', name='Renommer').click()
+    expect(page.locator('#dialog .error')).to_contain_text('Pas de réseau')
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    fake.down = False
+    page.locator('#allboards').click()
+    expect(card(page, 'mine', 'réunion')).to_be_visible()
+    expect(page.locator('.banner')).to_have_count(0)
+    agenda_(lambda f: len(f) == 2)                                            # l'agenda suit une fois la feuille relue
+    assert rows(fake, 'feuille2')[0][5] == 'À faire' and rows(fake, 'feuille1')[0][5] == 'À faire'
+
+    fake.sheets['feuille2']['access']['alex@exemple.test'] = 'reader'          # lecture seule
+    page.get_by_role('button', name='Changer de tableau').click()
+    rename_board(page, 'Travail', 'Bureau')
+    expect(page.locator('#dialog .error')).to_contain_text('seulement lire')
+    shot(page, 'multi-renommer-refus')
+    assert fake.sheets['feuille2']['title'] == 'Travail'
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    expect(page.locator('.boardcard', has_text='Travail')).to_be_visible()
+    page.locator('#allboards').click()
+    expect(page.locator('.banner')).to_contain_text('Lecture seule : « Travail »')
+    expect(card(page, 'mine', 'réunion').locator('.check')).to_be_disabled()
+    expect(card(page, 'mine', 'bacs').locator('.check')).to_be_enabled()
+    page.locator('#add').click()
+    assert page.locator('select[name="tableau"] option').all_inner_texts() == ['Famille']
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+
+    page.evaluate("(() => { const s = JSON.parse(localStorage.getItem('tp.session')); s.expires = 1; localStorage.setItem('tp.session', JSON.stringify(s)); })()")
+    page.reload()                                                             # connexion expirée
+    page.get_by_role('button', name='Changer de tableau').click()
+    rename_board(page, 'Famille', 'Maison')
+    expect(page.locator('#dialog .error')).to_contain_text('expiré')
+    assert fake.sheets['feuille1']['title'] == 'Famille'
+    page.locator('#dialog').get_by_role('button', name='Fermer').click()
+    page.locator('#signin').click()
+    expect(page.locator('#signin')).to_have_count(0)
+
+    page.get_by_role('button', name='Modifier « Travail »').click()            # retirer : ses événements partent, les autres restent
+    page.locator('#removeboard').click()
+    expect(page.locator('#dialog')).to_contain_text('La feuille et les autres membres ne changent pas')
+    page.locator('#dialog').get_by_role('button', name='Retirer', exact=True).click()
+    expect(page.locator('.boardrow')).to_have_count(1)
+    page.locator('.boardcard').click()
+    expect(card(page, 'mine', 'bacs')).to_be_visible()
+    expect(page.locator('.sheetbar, .sheettag')).to_have_count(0)
+    agenda_(lambda f: list(f) == [('feuille1', 'T-001')])
+    assert len(rows(fake, 'feuille2')) == 1
+    print('OK  plusieurs tableaux : renommer, couleur, vue d\'ensemble, filtre, bonne feuille, agenda, hors ligne, lecture seule, retrait')
+
+    dark = visitor(browser, errors, FakeGoogle(), dark=True)
+    dark.locator('#signin').click()
+    dark.locator('#create').click()
+    opened(dark)
+    add_dated(dark, 'sortir les bacs', '09:00', 'T-001')
+    dark.locator('#dialog button', has_text='Plus tard').click()
+    dark.get_by_role('button', name='Changer de tableau').click()
+    dark.locator('#create').click()
+    expect(dark.locator('#dialog .colors')).to_be_visible()
+    dark.wait_for_timeout(400)
+    shot(dark, 'multi-couleur-sombre')
+    dark.locator('#dialog').get_by_role('button', name='OK').click()
+    expect(dark.locator('.sheetbar button')).to_have_text(['Tous', 'ConsiderTaskDone', 'ConsiderTaskDone 2'])
+    dark.locator('.sheetbar button', has_text='Tous').click()
+    shot(dark, 'multi-sombre')
+
+ALARMS = """const pending = new Map(JSON.parse(localStorage.getItem('fauxAlarmes') || '[]'));
+const keep = () => localStorage.setItem('fauxAlarmes', JSON.stringify([...pending]));
+Object.assign(window.Capacitor.Plugins.LocalNotifications, {
+  getPending: async () => ({ notifications: [...pending.values()] }),
+  schedule: async ({ notifications }) => { notifications.forEach((n) => pending.set(n.id, n)); keep(); },
+  cancel: async ({ notifications }) => { notifications.forEach((n) => pending.delete(n.id)); keep(); } });"""
+
+def multi_android(browser, errors):
+    fake = FakeGoogle()
+    page = visitor(browser, errors, fake)
+    page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
+    page.add_init_script(ANDROID + WIDGET + ALARMS)
+    page.context.add_init_script(HOST)
+    page.reload()
+    page.locator('#signin').click()
+    page.locator('#create').click()
+    opened(page)
+    today = datetime.now().strftime('%Y-%m-%d')
+    add_dated(page, 'bien plus tard', '23:00', 'T-001')
+    second_board(page)
+    page.get_by_role('button', name='Changer de tableau').click()
+    page.get_by_role('button', name='Modifier « ConsiderTaskDone 2 »').click()
+    page.locator('input[name="boardtitle"]').fill('Travail')
+    page.locator('#dialog').get_by_role('button', name='Renommer').click()
+    page.locator('#allboards').click()
+    add_in(page, 'Travail', 'appeler le client', date=today)
+    add_in(page, 'ConsiderTaskDone', 'sortir les bacs', date=today)                 # le premier, qui garde son nom
+
+    def eventually(script, ok):
+        for _ in range(60):
+            found = page.evaluate(script)
+            if ok(found): return found
+            page.wait_for_timeout(100)
+        raise AssertionError(found)
+    sonne = eventually("JSON.parse(localStorage.getItem('fauxAlarmes') || '[]').map(([, n]) => n.extra.board + ' ' + n.title)",
+                       lambda f: any('bien plus tard' in x for x in f) and len(f) >= 1)
+    assert 'feuille1 bien plus tard' in sonne, sonne                             # les alarmes des deux tableaux
+    add_in(page, 'Travail', 'envoyer le rapport', date='2027-01-11')
+    eventually("JSON.parse(localStorage.getItem('fauxAlarmes') || '[]').map(([, n]) => n.extra.board)", lambda f: {'feuille1', 'feuille2'} <= set(f))
+
+    state = eventually("window.__widget.at(-1)", lambda x: x and len(json.loads(x)['items']) >= 3)
+    items = {i['title']: i for i in json.loads(state)['items']}
+    assert items['appeler le client']['id'] == 'feuille2|T-001' and items['sortir les bacs']['id'] == 'feuille1|T-002', items
+    assert items['appeler le client']['who'] == 'Travail', items
+    board = json.loads(state)['board']
+    page.evaluate("window.__tap({ name: 'open', taskId: 'feuille2|T-001' })")     # toucher une ligne du widget
+    expect(page.locator('#dialog .detail h2')).to_have_text('appeler le client')
+    expect(page.locator('#dialog .detail .sheettag')).to_have_text('Travail')
+    page.locator('#dialog').evaluate('d => d.close()')
+
+    page.goto(URL + 'privacy.html')                                               # appli fermée : le widget agit seul
+    at = int(datetime.now().timestamp() * 1000)
+    page.evaluate('(v) => localStorage.setItem("__input", v)', json.dumps({'board': board, 'token': None, 'actions': [
+        {'n': 1, 'board': board, 'id': 'feuille2|T-001', 'name': 'done', 'at': at}]}))
+    page.goto(URL + 'widget.html')
+    out = eventually('window.__done || null', bool)
+    assert out['handled'] == [1] and out['pending'] == 0, out
+    assert rows(fake, 'feuille2')[0][5] == 'Fait' and [r[5] for r in rows(fake, 'feuille1')] == ['À faire', 'À faire'], fake.sheets
+    state = json.loads(out['state'])
+    items = {i['title']: i for i in state['items']}
+    assert state['board'] == board and items['appeler le client']['done'] == today and not items['sortir les bacs'].get('done'), state
+
+    fake.sheets['feuille2']['access'] = {}                                        # plus partagé : il quitte le widget
+    page.goto(URL + 'privacy.html')
+    page.evaluate('(v) => localStorage.setItem("__input", v)', json.dumps({'board': board, 'token': None, 'actions': []}))
+    page.goto(URL + 'widget.html')
+    out = eventually('window.__done || null', bool)
+    assert [i['title'] for i in json.loads(out['state'])['items']] == ['sortir les bacs', 'bien plus tard'], out
+
+    page.goto(URL)                                                                # puis l'appli
+    expect(page.locator('#toast')).to_contain_text('Google refuse')
+    expect(page.locator('.sheetbar')).to_have_count(0)
+    expect(page.locator('.card', has_text='bacs').first).to_be_visible()
+    eventually("JSON.parse(localStorage.getItem('fauxAlarmes') || '[]').map(([, n]) => n.extra.board)", lambda f: set(f) == {'feuille1'})
+    page.locator('#settings').click()
+    page.get_by_role('button', name='Se déconnecter').click()
+    expect(page.locator('#signin')).to_be_visible()
+    eventually("JSON.parse(localStorage.getItem('fauxAlarmes') || '[]').length", lambda n: n == 0)
+    print('OK  plusieurs tableaux (Android) : alarmes, widget, gestes sans écran dans la bonne feuille, partage retiré')
 
 def bulle(page, sujet):
     """Le petit « ? » ouvre un guide animé ; « Compris » le ferme sans rien perdre."""
@@ -1592,7 +1911,7 @@ def accueil(browser, errors):
 
     page.get_by_role('button', name='Changer de tableau').click()
     expect(page.locator('h1')).to_have_text('Choisir un tableau')
-    page.get_by_role('button', name='ConsiderTaskDone').click()
+    page.locator('.boardcard', has_text='ConsiderTaskDone').click()
     opened(page)
 
     # Changer mon nom affiché : un vrai renommage, les tâches suivent.
@@ -1677,6 +1996,8 @@ with sync_playwright() as p:
     invitation_android(browser, errors)
     confirmation(browser, errors)
     arriere_plan(browser, errors)
+    multi(browser, errors)
+    multi_android(browser, errors)
     aide(browser, errors)
     grand_ecran(browser, errors)
     accueil(browser, errors)

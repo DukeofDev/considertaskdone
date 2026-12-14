@@ -176,6 +176,24 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .boardcard > .i { color: var(--muted); }
 .board-color { flex: none; width: 1.125rem; height: 1.125rem; border-radius: .3125rem; background: var(--subtle); } /* neutre tant qu'un tableau n'a pas de couleur */
 .sheetlist { display: flex; flex-direction: column; gap: var(--s2); }
+.boardrow { display: flex; gap: var(--s2); text-align: left; }
+.boardrow .boardcard { flex: 1; min-width: 0; }
+.boardedit { flex: none; width: 3.5rem; padding: 0; border-radius: var(--r-board); }
+/* Filtre par tableau : une ligne qui défile, pastille et nom. */
+.sheetbar { display: flex; gap: var(--s2); margin: var(--s1) 0 var(--s3); padding: 2px; overflow-x: auto; scrollbar-width: none; }
+.sheetbar button { flex: none; max-width: 14rem; min-height: 2.75rem; border-radius: 99px; font-size: .875rem; }
+.sheetbar button span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sheetbar button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); }
+.sheetbar .board-color, .sheettag .board-color, .sheetpick .board-color { width: .75rem; height: .75rem; border-radius: 50%; }
+.sheettag { display: inline-flex; align-items: center; gap: .3rem; }
+p.sheettag { display: flex; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.sheetpick .row { display: flex; align-items: center; gap: var(--s3); color: var(--text); }
+.sheetpick select { flex: 1; min-width: 0; font-weight: 600; }
+.colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--touch), 1fr)); gap: var(--s1); }
+.colors button { min-width: 0; min-height: var(--touch); padding: 0; border: 2px solid transparent; border-radius: 50%; aspect-ratio: 1; background: none; }
+.colors button::before { content: ''; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--swatch); }
+.colors button[aria-pressed=true] { border-color: var(--text); }
+.colorchoice { display: flex; flex-direction: column; gap: var(--s2); }
 
 /* ---------- Messages ---------- */
 #toast { position: fixed; left: var(--s3); right: var(--s3); bottom: calc(var(--nav) + 6rem + var(--safe-bottom)); z-index: 20; max-width: 30rem; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s2) var(--s2) var(--s2) var(--s4); border-radius: var(--r-button); background: var(--text); color: var(--bg); box-shadow: 0 8px 24px #0004; }

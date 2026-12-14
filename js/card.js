@@ -2,6 +2,7 @@
 import { h } from './dom.js';
 import { swipeActions } from './actions.js';
 import { t, label, locale } from './i18n.js';
+import { swatch } from './ui.js';
 
 const gesture = (action) => ({ done: t('✓ Fait'), postpone: t('Demain →'), claim: t('✋ Je m\'en occupe'), cancel: t('Supprimer') })[action] ?? '';
 
@@ -10,7 +11,8 @@ export function when(due) {
   return m ? `${new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })}${m[4] ? ` · ${m[4]}` : ''}` : due;
 }
 
-export function card(task, { me, late, readOnly, onAction, onDetail }) {
+// `sheet` : { title, color }, seulement quand plusieurs tableaux sont connectés.
+export function card(task, { me, late, readOnly, sheet, onAction, onDetail }) {
   const actions = readOnly || task.pending ? { left: null, right: null } : swipeActions(task, me);
   const done = task['Statut'] === 'Fait';
   const meta = [when(task['Échéance']), task['Assigné à'] !== me && label('Assigné à', task['Assigné à']), label('Lieu', task['Lieu']), task['Priorité'] === 'Haute' && `❗ ${label('Priorité', 'Haute')}`].filter(Boolean);
@@ -28,7 +30,8 @@ export function card(task, { me, late, readOnly, onAction, onDetail }) {
   });
   const front = h('div', { className: 'front', tabIndex: 0, onkeydown: (e) => e.key === 'Enter' && e.target === front && onDetail(task) },
     check,
-    h('div', { className: 'body' }, h('div', { className: 'title' }, task['Tâche']), meta.length > 0 && h('div', { className: 'meta' }, meta.join(' · '))));
+    h('div', { className: 'body' }, h('div', { className: 'title' }, task['Tâche']), (meta.length > 0 || sheet) && h('div', { className: 'meta' },
+      sheet && h('span', { className: 'sheettag' }, swatch(sheet.color), sheet.title), sheet && meta.length > 0 && ' · ', meta.join(' · '))));
   const behind = h('div', { className: 'behind', 'aria-hidden': 'true' },
     h('span', {}, gesture(actions.right)), h('span', {}, gesture(actions.left)));
   const el = h('article', { className: `card${late ? ' late' : ''}${done ? ' done' : ''}${task.pending ? ' pending' : ''}`, 'data-id': task['ID'] }, behind, front);

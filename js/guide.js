@@ -83,7 +83,7 @@ const tour = (inApp) => [
   }),
   () => ({
     ...GUIDES.partage(),
-    lines: [t('Sur l\'accueil, 👥 Membres : ajoute la personne avec son courriel Google, puis envoie-lui l\'invitation.'), t('Elle touche le lien, se connecte et confirme le tableau.'), t('Vous voyez la même liste.'), t('Changer de tableau, sur l\'accueil : passer d\'une feuille à une autre.')],
+    lines: [t('Sur l\'accueil, 👥 Membres : ajoute la personne avec son courriel Google, puis envoie-lui l\'invitation.'), t('Elle touche le lien, se connecte et confirme le tableau.'), t('Vous voyez la même liste.'), t('Changer de tableau, sur l\'accueil : ajouter une feuille ou en choisir une.')],
   }),
   () => ({
     ...GUIDES.rappels(),

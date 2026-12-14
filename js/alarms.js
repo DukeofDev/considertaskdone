@@ -49,16 +49,21 @@ async function allowed(plugin) {
   return display === 'granted';
 }
 
-// Ne touche qu'aux alarmes du tableau ouvert.
-export async function syncAlarms(plugin, tasks, context) {
-  const desired = desiredAlarms(tasks, context);
-  const pending = (await ours(plugin)).filter((n) => n.extra.board === context.board);
+// Plusieurs tableaux : [{ board, me, tasks }]. Ne touche qu'à leurs alarmes à eux ; le plafond vaut pour l'ensemble.
+export async function syncSheetAlarms(plugin, sheets) {
+  const desired = sheets.flatMap(({ tasks, ...context }) => desiredAlarms(tasks, context))
+    .sort((a, b) => a.schedule.at.localeCompare(b.schedule.at))
+    .slice(0, MAX);
+  const boards = new Set(sheets.map((s) => s.board));
+  const pending = (await ours(plugin)).filter((n) => boards.has(n.extra.board));
   const wanted = new Set(desired.map((n) => n.id));
   await cancel(plugin, pending.filter((n) => !wanted.has(n.id)));
   const have = new Set(pending.map((n) => n.id));
   const missing = desired.filter((n) => !have.has(n.id));
   if (missing.length && await allowed(plugin)) await plugin.schedule({ notifications: missing });
 }
+
+export const syncAlarms = (plugin, tasks, context) => syncSheetAlarms(plugin, [{ ...context, tasks }]);
 
 export async function cancelAlarms(plugin) {
   await cancel(plugin, await ours(plugin));

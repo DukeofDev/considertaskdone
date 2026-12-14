@@ -30,7 +30,7 @@ export function dueDate(task) {
   return due && new Date(+due[1], due[2] - 1, +due[3], +(due[4] ?? 9), +(due[5] ?? 0));
 }
 
-export function desiredEvents(tasks, { me, board, timeZone }) {
+export function desiredEvents(tasks, { me, board, timeZone, color, colorAt = 0 }) {
   return tasks.flatMap((task) => {
     const start = dueDate(task);
     if (task.pending || !start || !isOpen(task) || task['Assigné à'] !== me) return [];
@@ -43,7 +43,8 @@ export function desiredEvents(tasks, { me, board, timeZone }) {
       end: { dateTime: local(end), timeZone },
       reminders: { useDefault: false, overrides: reminders(task) },
       transparency: 'transparent',
-      extendedProperties: { private: { board, taskId: task['ID'] } },
+      ...(color && { colorId: color }),
+      extendedProperties: { private: { board, taskId: task['ID'], ...(color && colorAt && { colorAt: String(colorAt) }) } },
     }];
   });
 }
@@ -52,20 +53,41 @@ const minutesOf = (e) => (e.reminders?.overrides ?? []).map((r) => r.minutes).so
 
 function matches(found, want) {
   return ['summary', 'description', 'location'].every((k) => (found[k] ?? '') === want[k])
+    && (found.colorId ?? '') === (want.colorId ?? '')
     && ['start', 'end'].every((k) => Date.parse(found[k]?.dateTime) === Date.parse(want[k].dateTime))
     && found.reminders?.useDefault === false && minutesOf(found) === minutesOf(want);
 }
 
-export async function reconcile(api, calendarId, board, desired) {
+// La couleur vient de chaque appareil, l'agenda est au compte : sans arbitre, deux appareils la changeraient
+// à tour de rôle. Le choix le plus récent gagne (`colorAt`) ; une couleur jamais choisie ici suit l'agenda.
+function newerColor(events, colorAt) {
+  let found = null;
+  for (const event of events) {
+    if (!event.colorId) continue;
+    const at = Number(event.extendedProperties?.private?.colorAt) || 0;
+    if (found ? at > found.colorAt : !colorAt || at > colorAt) found = { color: event.colorId, colorAt: at };
+  }
+  return found;
+}
+
+const painted = (event, { color, colorAt }) => {
+  const { colorAt: _, ...rest } = event.extendedProperties.private;
+  return { ...event, colorId: color, extendedProperties: { private: { ...rest, ...(colorAt && { colorAt: String(colorAt) }) } } };
+};
+
+export async function reconcile(api, calendarId, board, desired, colorAt = 0) {
+  const events = await api.listEvents(calendarId, board);
+  const theirs = desired[0]?.colorId ? newerColor(events, colorAt) : null;
+  const changed = theirs && (theirs.color !== desired[0].colorId || theirs.colorAt !== colorAt);
   const byTask = new Map();
   const extra = [];
-  for (const event of await api.listEvents(calendarId, board)) {
+  for (const event of events) {
     const id = event.extendedProperties?.private?.taskId;
     if (byTask.has(id)) extra.push(event);
     else byTask.set(id, event);
   }
   const count = { created: 0, updated: 0, removed: 0 };
-  for (const want of desired) {
+  for (const want of changed ? desired.map((event) => painted(event, theirs)) : desired) {
     const id = want.extendedProperties.private.taskId;
     const found = byTask.get(id);
     byTask.delete(id);
@@ -81,17 +103,29 @@ export async function reconcile(api, calendarId, board, desired) {
     await api.remove(calendarId, event.id);
     count.removed++;
   }
-  return count;
+  return changed ? { ...count, color: theirs } : count;
 }
 
 // L'agenda se retrouve par son repère : un autre appareil du même compte réutilise le même.
-export async function syncMirror(api, { tasks, me, board, timeZone }) {
+// Un seul agenda pour tous les tableaux ; chacun ne touche qu'à ses événements (propriété `board`).
+// `sheets` : [{ board, me, tasks, color, colorAt }] ; des tâches vides retirent les événements du tableau.
+// `colors` : les couleurs reprises de l'agenda, par tableau.
+export async function syncMirrors(api, { sheets, timeZone }) {
   const found = (await api.listCalendars()).find((c) => c.description?.includes(MARKER));
   const calendarId = found?.id ?? (await api.createCalendar({ ...calendar(), timeZone })).id;
-  const desired = desiredEvents(tasks, { me, board, timeZone });
-  const silent = desired.filter((e) => !e.reminders.overrides.length).length;
-  return { calendarId, total: desired.length, silent, ...await reconcile(api, calendarId, board, desired) };
+  const out = { calendarId, total: 0, silent: 0, created: 0, updated: 0, removed: 0 };
+  for (const { board, me, tasks, color, colorAt } of sheets) {
+    const desired = desiredEvents(tasks, { me, board, timeZone, color, colorAt });
+    const done = await reconcile(api, calendarId, board, desired, colorAt);
+    out.total += desired.length;
+    out.silent += desired.filter((e) => !e.reminders.overrides.length).length;
+    for (const key of ['created', 'updated', 'removed']) out[key] += done[key];
+    if (done.color) out.colors = { ...out.colors, [board]: done.color };
+  }
+  return out;
 }
+
+export const syncMirror = (api, { timeZone, ...sheet }) => syncMirrors(api, { sheets: [sheet], timeZone });
 
 export function calendarApi(token, fetchFn = (...a) => fetch(...a)) {
   const BASE = 'https://www.googleapis.com/calendar/v3';

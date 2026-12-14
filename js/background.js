@@ -3,14 +3,16 @@
 // Sortie : WidgetHost.done() ← { state, handled, pending, cancelAlarms, notice } ; state null : ne rien changer.
 import { store } from './dom.js';
 import { createStore } from './store.js';
-import { createLocal, deviceDb } from './local.js';
+import { createLocal, deviceDb, retryable } from './local.js';
 import { sheetsApi } from './sheets.js';
 import { sheetLanguage } from './sheetlang.js';
 import { sessionKeeper } from './session.js';
 import { identity } from './google.js';
 import { changesFor, isOpen } from './actions.js';
 import { desiredAlarms } from './alarms.js';
-import { widgetState } from './widget.js';
+import { widgetFor } from './widget.js';
+import { splitKey } from './boards.js';
+import { t } from './i18n.js';
 import { UNASSIGNED } from './schema.js';
 
 // Chaque geste ne s'applique que s'il a encore un sens : le rejouer ne fait rien.
@@ -42,41 +44,44 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
   });
   const api = sheetLanguage(sheetsApi(keeper.token, keeper.fetch((...request) => fetch(...request))));
   const db = deviceDb();
-  let at = new Date();
-  let clock = () => new Date();
-  const open = (id) => createLocal({
-    remote: createStore(api, id, { email }), db, key: `${email}.${id}`, email, now: () => clock(), onNotice: (m) => notices.push(m),
-  });
-
   const current = shown || store.get(`active.${email}`);
-  const boards = new Set([current, ...actions.map((a) => a.board), ...store.get(`boards.${email}`, []).map((b) => b.id)].filter(Boolean));
+  // Le numéro reçu dit sa feuille quand le widget en montre plusieurs.
+  const taps = actions.map((a) => {
+    const { sheet, id } = splitKey(a.id, a.board);
+    return { ...a, board: sheet, id };
+  });
+  const listed = store.get(`boards.${email}`, []).map((b) => b.id);
+  const boards = [...new Set([current, ...listed, ...taps.map((a) => a.board)].filter(Boolean))];
 
-  for (const id of boards) {
-    const repo = open(id);
-    const mine = actions.filter((a) => a.board === id);
-    // Les autres tableaux ne comptent que s'il y reste quelque chose à envoyer.
-    if (id !== current && !mine.length) {
-      if (await repo.pending()) await repo.sync();
-      out.pending += await repo.pending();
-      continue;
-    }
+  // Un tableau : ses gestes, sa copie à jour, ses récurrences. Rend ce que le widget en montre, ou rien.
+  async function pass(id) {
+    let at = new Date();
+    let clock = () => new Date();
+    const repo = createLocal({
+      remote: createStore(api, id, { email }), db, key: `${email}.${id}`, email, now: () => clock(), onNotice: (m) => notices.push(m),
+    });
+    const mine = taps.filter((a) => a.board === id);
     const me = store.get(`me.${id}.${email}`);
     let view = await repo.cached();
     if (!me || !view) {
       out.handled.push(...mine.map((a) => a.n));
-      continue;
+      // Rien à montrer, mais ce qui attend part quand même.
+      if (await repo.pending()) await repo.sync();
+      out.pending += await repo.pending();
+      return null;
     }
     const alarms = () => desiredAlarms(view.tasks, { me, board: id }).map((n) => n.id);
     const before = alarms();
+    let fresh = true, gone = false;
     const reload = async () => {
-      let fresh = true;
+      fresh = true;
       try {
         await repo.load();
-      } catch {
+      } catch (error) {
         fresh = false; // sans réseau ou sans jeton : on part de la copie de l'appareil
+        gone = !retryable(error); // plus partagée, supprimée ou illisible
       }
       view = await repo.cached();
-      return fresh;
     };
 
     if (mine.length) await reload(); // juger sur ce que les autres ont fait depuis
@@ -94,12 +99,15 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
         }
         clock = () => new Date();
         view = await repo.cached();
+      } else if (task && !view.canEdit && boards.length > 1) {
+        // Le widget n'a qu'un réglage « lecture seule » pour tous : on le dit au moment du toucher.
+        notices.push(t('Lecture seule : « {board} » n\'a pas été modifié.', { board: view.title }));
       }
       out.handled.push(action.n);
     }
 
-    const fresh = await reload();
-    if (view.canEdit) {
+    await reload();
+    if (view.canEdit && !gone) {
       // Passage périodique sans geste : pas de message qui reviendrait toutes les 15 minutes.
       try { await repo.catchUp(); } catch (error) { if (mine.length) notices.push(error.message); }
       view = await repo.cached();
@@ -107,10 +115,21 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
     const after = new Set(alarms());
     out.cancelAlarms.push(...before.filter((n) => !after.has(n)));
     out.pending += view.pending;
-    if (id !== current) continue;
-    const state = widgetState(view.tasks, { me, now: new Date(), board: id, readOnly: !view.canEdit, ticked: store.get(`ticked.${id}`, []) });
-    // La feuille n'a pas répondu : le widget garde l'heure de sa dernière vraie mise à jour.
-    out.state = JSON.stringify(fresh ? state : { ...state, updated, day });
+    return {
+      fresh, gone,
+      sheet: { id, title: view.title, me, tasks: view.tasks, readOnly: !view.canEdit, ticked: store.get(`ticked.${id}`, []) },
+    };
+  }
+
+  // En même temps : le téléphone n'accorde qu'une minute à ce passage.
+  const results = (await Promise.all(boards.map(pass))).filter(Boolean);
+  // Un tableau qui n'est plus partagé ne reste pas sur le widget, sauf s'il n'y a que lui.
+  const alive = results.filter((r) => !r.gone);
+  const kept = alive.length ? alive : results;
+  if (kept.length) {
+    const state = widgetFor(kept.map((r) => r.sheet), { now: new Date(), board: current });
+    // Une feuille n'a pas répondu : le widget garde l'heure de sa dernière vraie mise à jour.
+    out.state = JSON.stringify(kept.every((r) => r.fresh) ? state : { ...state, updated, day });
   }
   out.notice = notices.join('\n');
   return out;
