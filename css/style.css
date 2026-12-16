@@ -103,6 +103,7 @@ section.late h2, section.late h2 > .i { color: var(--danger); }
 .check::after { content: ''; width: .375rem; height: .7rem; margin-top: -.15rem; border: solid var(--on-accent); border-width: 0 2.5px 2.5px 0; border-radius: 1px; transform: rotate(45deg) scale(0); transition: transform .2s; }
 .check:checked, .completing .check { background: var(--accent); border-color: var(--accent); }
 .check:checked::after, .completing .check::after { transform: rotate(45deg) scale(1); }
+.card:not(.completing) .check:disabled { border-style: dashed; opacity: .5; cursor: default; } /* à un autre, ou pas encore envoyée */
 .completing .front { opacity: .65; }
 .pager { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
 

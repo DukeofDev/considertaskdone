@@ -128,6 +128,13 @@ test('récurrente libre cochée, reprise après une réponse perdue : la suivant
   assert.equal(created['Assigné à'], 'Non assigné');
 });
 
+test('récurrente réassignée et cochée en une modification, envoyée plus tard : la suivante suit le nouveau nom', async () => {
+  const s = setup().store();
+  const a = await s.create({ ...weekly, 'Assigné à': 'Alex' });
+  const { created } = await s.update(a.ID, { ...checked, 'Assigné à': 'Noa' }, { retry: true }); // hors ligne : envoi repris
+  assert.equal(created['Assigné à'], 'Noa');
+});
+
 test('récurrente à moi cochée : la suivante reste à moi', async () => {
   const s = setup().store();
   const a = await s.create({ ...weekly, 'Assigné à': 'Alex' });

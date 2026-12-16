@@ -391,6 +391,7 @@ def google(browser, errors):
     assert comptes(fake, 'feuille1') == 'Alex, Sam', comptes(fake, 'feuille1')     # chacun a choisi son nom
     lait = sam.locator('.card', has_text='Acheter du lait')
     expect(lait.locator('.check')).to_be_disabled()                                  # à Alex, qui a son compte
+    expect(lait.locator('.check')).to_have_css('border-top-style', 'dashed')          # et ça se voit
     lait.locator('.front').dispatch_event('keydown', {'key': 'Enter'})            # les détails restent accessibles
     sam.locator('#dialog').get_by_role('button', name='Modifier').click()
     sam.locator('select[name="Statut"]').select_option('Fait')

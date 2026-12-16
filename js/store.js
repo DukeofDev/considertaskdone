@@ -229,7 +229,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
       const before = rowToTask(rows[index]);
       if (changes['Statut'] !== 'Fait' || (before['Statut'] === 'Fait' && !retry)) return { created: null };
       // Libre avant la coche : la série reste libre. À la reprise d'un envoi, la ligne porte déjà le nom ajouté par la coche.
-      const free = isFree(before) || (retry && 'Assigné à' in changes);
+      const free = isFree(before) || (retry && before['Statut'] === 'Fait' && 'Assigné à' in changes);
       return { created: await followUp({ ...before, ...changes, ...(free && { 'Assigné à': UNASSIGNED }) }, state) };
     }),
   };
