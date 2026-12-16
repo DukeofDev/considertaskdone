@@ -52,7 +52,7 @@ test('widget : les tâches de tous les tableaux, sans numéros en double, chacun
     { id: 'b', title: 'Travail', me: 'Samuel', readOnly: true, tasks: [task({ 'Assigné à': 'Samuel', 'Échéance': '2027-01-10 09:00' }), task({ 'ID': 'T-002', 'Assigné à': 'Zoé' })] },
   ], { now, board: 'a' });
   assert.deepEqual(state.items.map((i) => [i.id, i.who, i.mine, i.act]), [
-    ['b|T-001', 'Travail', true, ''], ['b|T-002', 'Travail · Zoé', false, ''], ['a|T-001', 'Famille', true, 'postpone'],
+    ['b|T-001', 'Travail', true, ''], ['a|T-001', 'Famille', true, 'postpone'], // jamais celle de Zoé
   ]);
   assert.deepEqual([state.board, state.readOnly], ['a', false]);
 });

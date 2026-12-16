@@ -260,7 +260,7 @@ let tapped = null; // geste reçu (widget, raccourci, partage) avant que le tabl
 function showOnWidget() {
   if (demo || (session && (!current || !sheets.size))) return;
   const state = session ? JSON.stringify(widgetFor(all().map((s) => ({
-    id: s.id, title: s.title, me: s.me, tasks: s.tasks, readOnly: s.readOnly, ticked: store.get(`ticked.${s.id}`, []),
+    id: s.id, title: s.title, me: s.me, tasks: s.tasks, readOnly: s.readOnly, ticked: store.get(`ticked.${s.id}`, []), accounts: s.choices[ACCOUNTS],
   })), { now: new Date(), board: current.id })) : '';
   widgetPlugin()?.update({ state }).catch(() => {});
 }

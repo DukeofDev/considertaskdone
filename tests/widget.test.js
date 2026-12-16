@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { widgetState } from '../js/widget.js';
+import { widgetState, widgetFor } from '../js/widget.js';
 import { rowToTask } from '../js/schema.js';
 
 const NOW = new Date(2026, 11, 13, 14, 5);
@@ -15,16 +15,27 @@ test('retards à moi ou sans personne, puis aujourd\'hui et les jours à venir, 
   const freeLate = task({ 'Échéance': '2026-12-12 08:00', 'Assigné à': 'Non assigné' });
   const otherLate = task({ 'Échéance': '2026-12-10 08:00', 'Assigné à': 'Sam' });
   const state = widgetState([later, today, mineLate, freeLate, otherLate], { me: 'Alex', now: NOW });
-  assert.deepEqual(ids(state), [mineLate.ID, freeLate.ID, today.ID, later.ID]);
-  assert.deepEqual(state.items[2], { id: today.ID, title: today['Tâche'], date: '2026-12-13', time: '18:00', who: 'Sam', mine: false, act: '' });
+  assert.deepEqual(ids(state), [mineLate.ID, freeLate.ID, later.ID]);
+  assert.deepEqual(state.items[2], { id: later.ID, title: later['Tâche'], date: '2026-12-15', time: '09:00', who: '', mine: true, act: 'postpone', check: true });
 });
 
-test('« qui » et « mine » : seul ce qui me regarde restera affiché une fois en retard', () => {
+test('« qui » : le nom de l\'autre seulement quand sa tâche me regarde', () => {
   const mine = task({ 'Échéance': '2026-12-13 18:00' });
-  const sams = task({ 'Échéance': '2026-12-13 19:00', 'Assigné à': 'Sam' });
-  const [a, b] = widgetState([mine, sams], { me: 'Alex', now: NOW }).items;
+  const shared = task({ 'Échéance': '2026-12-13 19:00', 'Assigné à': 'Sam', 'Participants': 'Alex', 'Type': 'Rendez-vous' });
+  const [a, b] = widgetState([mine, shared], { me: 'Alex', now: NOW }).items;
   assert.deepEqual([a.who, a.mine], ['', true]);
-  assert.deepEqual([b.who, b.mine], ['Sam', false]);
+  assert.deepEqual([b.who, b.mine, b.act], ['Sam', true, '']);
+});
+
+test('jamais les tâches des autres', () => {
+  const sams = task({ 'Échéance': '2026-12-13 18:00', 'Assigné à': 'Sam' });
+  assert.deepEqual(widgetState([sams], { me: 'Alex', now: NOW }).items, []);
+});
+
+test('rendez-vous où je participe : visible, pas cochable si l\'assigné a un compte', () => {
+  const rdv = task({ 'Échéance': '2026-12-13 18:00', 'Type': 'Rendez-vous', 'Assigné à': 'Sam', 'Participants': 'Alex' });
+  const [only] = widgetFor([{ id: '', tasks: [rdv], me: 'Alex', accounts: ['Sam'] }], { now: NOW }).items;
+  assert.equal(only.check, false);
 });
 
 test('ni terminées, ni annulées, ni sans date, ni à plus d\'un mois', () => {
@@ -47,10 +58,10 @@ test('jamais plus de 60 lignes', () => {
   assert.equal(widgetState(many, { me: 'Alex', now: NOW }).items.length, 60);
 });
 
-test('bouton de droite : demain pour les miennes, « je la prends » sans personne, rien pour les autres', () => {
+test('bouton de droite : demain pour les miennes, « je la prends » sans personne', () => {
   const at = { 'Échéance': '2026-12-13 18:00' };
   const state = widgetState([task(at), task({ ...at, 'Assigné à': 'Non assigné' }), task({ ...at, 'Assigné à': 'Sam' })], { me: 'Alex', now: NOW });
-  assert.deepEqual(state.items.map((i) => i.act), ['postpone', 'claim', '']);
+  assert.deepEqual(state.items.map((i) => i.act), ['postpone', 'claim']);
 });
 
 test('cochées aujourd\'hui : en bas, pour pouvoir annuler', () => {

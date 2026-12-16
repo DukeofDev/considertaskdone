@@ -1416,13 +1416,19 @@ def arriere_plan(browser, errors):
     _, items = run()
     assert 'T-007' in items, items
     _, items = run(('T-007', 'reopen'))
-    assert row('T-007')[5] == 'À faire' and 'done' not in items['T-007'], items
+    assert row('T-007')[5] == 'À faire' and 'T-007' not in items, items   # à un autre : ne revient pas dans la liste
 
     mine = row('T-003')                                        # retouchée après le toucher : la plus récente gagne
     mine.extend([''] * (23 - len(mine)))
     mine[22] = f"sam@exemple.test · {datetime.now().strftime('%Y-%m-%d %H:%M')}"
     out, _ = run(('T-003', 'done'), ago=10)
     assert mine[5] == 'À faire' and 'ajoutée par Sam' in out['notice'], (mine, out['notice'])
+
+    schema = fake.sheets['feuille1']['tabs']['Schéma']          # Sam a maintenant son compte
+    next(r for r in schema if r[1] == 'Comptes')[5] = 'Alex, Sam'
+    rows.append(['T-008', 'au compte de Sam', '', 'Sam', f'{today} 23:00', 'À faire'])
+    _, items = run(('T-008', 'done'))                          # widget en retard : le toucher est ignoré
+    assert row('T-008')[5] == 'À faire' and 'T-008' not in items, (row('T-008'), items)
 
     fake.denied = True                                         # jeton refusé : gardé, la session de l'appli reste intacte
     run(('T-004', 'done'), expect_pending=1)

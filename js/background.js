@@ -10,7 +10,7 @@ import { sheetsApi } from './sheets.js';
 import { sheetLanguage } from './sheetlang.js';
 import { sessionKeeper } from './session.js';
 import { identity } from './google.js';
-import { changesFor, isOpen } from './actions.js';
+import { changesFor, canToggle, isOpen } from './actions.js';
 import { syncSheetAlarms } from './alarms.js';
 import { widgetFor } from './widget.js';
 import { splitKey } from './boards.js';
@@ -19,8 +19,8 @@ import { UNASSIGNED } from './schema.js';
 
 // Chaque geste ne s'applique que s'il a encore un sens : le rejouer ne fait rien.
 const STILL_WANTED = {
-  done: (task) => isOpen(task),
-  reopen: (task) => task['Statut'] === 'Fait',
+  done: (task, changes, me, accounts) => isOpen(task) && canToggle(task, me, accounts),
+  reopen: (task, changes, me, accounts) => task['Statut'] === 'Fait' && canToggle(task, me, accounts),
   postpone: (task, changes) => isOpen(task) && task['Échéance'].slice(0, 10) < changes['Échéance'].slice(0, 10),
   claim: (task) => isOpen(task) && (!task['Assigné à'] || task['Assigné à'] === UNASSIGNED),
 };
@@ -86,11 +86,13 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
 
     if (mine.length) await reload(); // juger sur ce que les autres ont fait depuis
     for (const action of mine) {
-      if (action.name === 'done') store.set(`ticked.${id}`, [...store.get(`ticked.${id}`, []), action.id].slice(-20));
       const task = view.tasks.find((x) => x['ID'] === action.id);
+      const accounts = view.choices['Comptes'];
+      // Un toucher refusé (la tâche est à un autre) ne doit pas la garder sur ce widget.
+      if (action.name === 'done' && (!task || canToggle(task, me, accounts))) store.set(`ticked.${id}`, [...store.get(`ticked.${id}`, []), action.id].slice(-20));
       at = new Date(action.at);
       const changes = task && view.canEdit && STILL_WANTED[action.name] && changesFor(action.name, task, me, at);
-      if (changes && STILL_WANTED[action.name](task, changes)) {
+      if (changes && STILL_WANTED[action.name](task, changes, me, accounts)) {
         clock = () => at; // la signature porte l'heure du toucher (règle du plus récent)
         try {
           await repo.update(action.id, changes, { late: Date.now() - action.at > 60000 });
@@ -115,7 +117,7 @@ async function run({ actions = [], board: shown = '', token = null, updated = ''
     out.pending += view.pending;
     return {
       fresh, gone,
-      sheet: { id, title: view.title, me, tasks: view.tasks, readOnly: !view.canEdit, ticked: store.get(`ticked.${id}`, []) },
+      sheet: { id, title: view.title, me, tasks: view.tasks, readOnly: !view.canEdit, ticked: store.get(`ticked.${id}`, []), accounts: view.choices['Comptes'] },
     };
   }
 
