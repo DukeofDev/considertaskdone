@@ -1,7 +1,7 @@
 // Langue d'une feuille. Le reste de l'appli ne connaît que les noms français (colonnes et listes) ;
 // une feuille créée en anglais est traduite ici, à la lecture comme à l'écriture. Ce que la personne
 // a tapé elle-même (noms, catégories maison) passe tel quel.
-import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, UNASSIGNED } from './schema.js';
+import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TAKEN_COLUMN, TASKS_TAB, SCHEMA_TAB, UNASSIGNED } from './schema.js';
 import { t } from './i18n.js';
 
 const TABS = { [TASKS_TAB]: 'Tasks', [SCHEMA_TAB]: 'Schema' };
@@ -12,7 +12,7 @@ const EN_COLUMNS = [
 ];
 const HEADERS = Object.fromEntries([
   ...COLUMNS.map((c, i) => [c, EN_COLUMNS[i]]),
-  [SIGNATURE_COLUMNS[0], 'Created by (account)'], [SIGNATURE_COLUMNS[1], 'Modified by (account)'], [SOURCE_COLUMN, 'Repeat of'],
+  [SIGNATURE_COLUMNS[0], 'Created by (account)'], [SIGNATURE_COLUMNS[1], 'Modified by (account)'], [SOURCE_COLUMN, 'Repeat of'], [TAKEN_COLUMN, 'Claimed by checking'],
   ['Table', 'Table'], ['Champ', 'Field'], ['Obligatoire ?', 'Required?'], ['Unique ?', 'Unique?'], ['Type / Format', 'Type / Format'], ['Choix possibles', 'Choices'],
 ]);
 

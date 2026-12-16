@@ -10,6 +10,8 @@ export const COLUMNS = [
 export const SIGNATURE_COLUMNS = ['Créé par (compte)', 'Modifié par (compte)'];
 // Colonne X : ID de la tâche récurrente qui a produit cette ligne (évite les doublons).
 export const SOURCE_COLUMN = 'Suite de (récurrence)';
+// Colonne Y : qui a pris une tâche libre en la cochant ; au décochage, elle redevient libre.
+export const TAKEN_COLUMN = 'Prise en cochant';
 export const UNASSIGNED = 'Non assigné';
 // Ligne de l'onglet Schéma : les membres qui ont un compte Google, donc qui cochent eux-mêmes.
 export const ACCOUNTS = 'Comptes';
@@ -59,7 +61,7 @@ export function matchName(name, names) {
 export function templateSheets(firstName) {
   const lists = { ...BASE_CHOICES, 'Assigné à': [UNASSIGNED, firstName] };
   return {
-    tasks: [[...COLUMNS, ...SIGNATURE_COLUMNS, SOURCE_COLUMN]],
+    tasks: [[...COLUMNS, ...SIGNATURE_COLUMNS, SOURCE_COLUMN, TAKEN_COLUMN]],
     schema: [
       ['Table', 'Champ', 'Obligatoire ?', 'Unique ?', 'Type / Format', 'Choix possibles'],
       ...COLUMNS.map((c) => [TASKS_TAB, c, '', '', '', (lists[c] ?? []).join(', ')]),

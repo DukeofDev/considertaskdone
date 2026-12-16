@@ -14,14 +14,16 @@ const APP_TITLE = 'ConsiderTaskDone';
 const short = (s) => [...String(s ?? '').replace(/\p{C}/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, 40).join('').trim();
 
 // Après le « # » : ces détails restent sur les téléphones, le site ne les reçoit pas.
-export function inviteLink(site, sheetId, { from, board } = {}) {
-  const details = new URLSearchParams(Object.entries({ de: short(from), tableau: board === APP_TITLE ? '' : short(board) }).filter(([, v]) => v));
+// `name` : le nom de la personne invitée dans ce tableau, pour ne pas le lui redemander.
+export function inviteLink(site, sheetId, { from, board, name } = {}) {
+  const details = new URLSearchParams(Object.entries({ de: short(from), tableau: board === APP_TITLE ? '' : short(board), pour: short(name) }).filter(([, v]) => v));
   return `${site}?invite=${sheetId}${String(details) && `#${details}`}`;
 }
 
 export function inviteDetails(hash) {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
-  return { from: short(params.get('de')), board: short(params.get('tableau')) };
+  const name = short(params.get('pour'));
+  return { from: short(params.get('de')), board: short(params.get('tableau')), ...(name && { name }) };
 }
 
 export function inviteFrom(search) {

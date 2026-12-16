@@ -468,13 +468,13 @@ def partage(browser, errors):
     [(shared, body, url)] = fake.shares
     assert shared == sid and body == {'type': 'user', 'role': 'writer', 'emailAddress': 'marie@exemple.test'}, body
     # Le courriel de secours de Google (adresse déjà décodée par le faux Google).
-    assert f'{SITE}?invite={sid}#de=Alex' in url and '«+Ouvrir+»' in url, url
+    assert f'{SITE}?invite={sid}#de=Alex&pour=Marie' in url and '«+Ouvrir+»' in url, url
 
     alex.evaluate("navigator.share = async (data) => { window.__shared = data; }; 0")
     send.click()
     expect(card_.locator('[role=status]')).to_contain_text('Invitation')
     data = alex.evaluate('window.__shared')
-    assert data['url'] == f'{SITE}?invite={sid}#de=Alex', data           # ni courriel ni nom avant le « # »
+    assert data['url'] == f'{SITE}?invite={sid}#de=Alex&pour=Marie', data  # ni courriel ni nom avant le « # »
     assert 'marie@exemple.test' in data['text'] and 'http' not in data['text'], data
     alex.evaluate("navigator.clipboard.writeText = async (x) => { window.__copied = x; }; 0")
     card_.get_by_role('button', name='Copier le lien').click()
@@ -501,6 +501,10 @@ def partage(browser, errors):
     alex.get_by_role('button', name='Renvoyer le lien').click()
     expect(card_.get_by_role('button', name="Envoyer l'invitation")).to_be_visible()
     assert len(fake.shares) == 2
+    alex.evaluate("navigator.share = async (data) => { window.__shared = data; }; 0")
+    card_.get_by_role('button', name="Envoyer l'invitation").click()     # renvoi sans personne précise : pas de nom
+    expect(card_.locator('[role=status]')).to_contain_text('Invitation')
+    assert alex.evaluate('window.__shared.url') == f'{SITE}?invite={sid}#de=Alex'
     print('OK  inviter : courriel, envoi du lien, copie, lien affiché en dernier recours, renvoi')
 
 ANDROID_UA = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36'
@@ -645,6 +649,40 @@ def invitation(browser, errors):
     mum.locator('#dialog .joined').get_by_role('button', name="Découvrir l'appli").click()
     expect(mum.locator('.tour')).to_be_visible()
     expect(mum.locator('#dialog')).to_be_hidden()
+
+    named = FakeGoogle()                                           # le lien porte son nom : on ne le redemande pas
+    shared_board(named)
+    named.sheets[SHARED]['tabs']['Tâches'].append(['T-002', 'Vider le lave-vaisselle', '', 'Non assigné', '', 'À faire'])
+    named.user = ('marie@exemple.test', 'Maman')
+    sam = visitor(browser, errors, named, query=f'?invite={SHARED}#{DETAILS}&pour=Marie')
+    sam.locator('#signin').click()
+    sam.evaluate(f"window.__pick = '{SHARED}'")
+    sam.locator('#accept').click()
+    expect(sam.locator('#dialog .joined')).to_contain_text("C'est fait, Marie")
+    expect(sam.locator('select[name="known"]')).to_have_count(0)
+    sam.locator('#dialog .joined').get_by_role('button', name='Voir les tâches').click()
+
+    rows = lambda: named.sheets[SHARED]['tabs']['Tâches']
+    owner = lambda title: next(r[3] for r in rows() if r[1] == title)
+    box = lambda title: sam.locator('.card', has_text=title).first.locator('.check')
+    for title, before in (('Vider le lave-vaisselle', 'Non assigné'), ('Sortir le recyclage', 'Marie')):
+        box(title).click()                                         # cochée : à mon nom
+        expect(sam.locator('.card.done', has_text=title)).to_be_visible()
+        sam.wait_for_timeout(400)
+        assert owner(title) == 'Marie', rows()
+        box(title).click()                                         # décochée : comme avant la coche
+        expect(sam.locator('.card.done', has_text=title)).to_have_count(0)
+        sam.wait_for_timeout(400)
+        assert owner(title) == before, rows()
+
+    wrong = FakeGoogle()                                           # nom retiré de la liste depuis : on demande
+    shared_board(wrong)
+    wrong.user = ('marie@exemple.test', 'Maman')               # ni le lien ni le compte Google ne donnent un nom connu
+    lost = visitor(browser, errors, wrong, query=f'?invite={SHARED}#de=Alex&pour=Zo%C3%A9')
+    lost.locator('#signin').click()
+    lost.evaluate(f"window.__pick = '{SHARED}'")
+    lost.locator('#accept').click()
+    expect(lost.locator('select[name="known"]')).to_be_visible()
 
     later = visitor(browser, errors, FakeGoogle(), query=f'?invite={SHARED}')
     later.get_by_role('button', name='Plus tard').click()

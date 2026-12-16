@@ -1,5 +1,5 @@
 // Lecture et écriture d'un tableau. Les lignes se retrouvent par ID ; rien n'est jamais effacé.
-import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices, UNASSIGNED, ACCOUNTS } from './schema.js';
+import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TAKEN_COLUMN, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices, UNASSIGNED, ACCOUNTS } from './schema.js';
 import { isFree } from './actions.js';
 import { changeMembers } from './members.js';
 import { t } from './i18n.js';
@@ -8,7 +8,7 @@ import { formatDateTime, hasPassed, upcomingOccurrence, isLaterOccurrence } from
 const col = (i) => String.fromCharCode(65 + i);
 const at = (range) => `'${TASKS_TAB}'!${range}`;
 
-const toTask = (r, marks) => ({ ...rowToTask(r), createdBy: r[21] ?? '', modifiedBy: r[22] ?? '', source: marks ? r[23] ?? '' : '' });
+const toTask = (r, { marks, takes }) => ({ ...rowToTask(r), createdBy: r[21] ?? '', modifiedBy: r[22] ?? '', source: marks ? r[23] ?? '' : '', takenBy: takes ? r[24] ?? '' : '' });
 
 // La série continue-t-elle déjà ? Lien en colonne X, ou même tâche à une date suivante de la série.
 const hasSuccessor = (tasks, task) => tasks.some((t) => t.source === task['ID']
@@ -28,26 +28,30 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     }
     const extra = [header[21] ?? '', header[22] ?? ''];
     const source = header[23] ?? '';
+    const taken = header[24] ?? '';
     return {
       signFree: extra.every((v) => v === ''),
       signs: extra.every((v, i) => v === '' || v === SIGNATURE_COLUMNS[i]),
       sourceFree: source === '',
       marks: source === '' || source === SOURCE_COLUMN,
+      takenFree: taken === '',
+      takes: taken === '' || taken === TAKEN_COLUMN,
     };
   }
 
-  // Ajoute les en-têtes V, W et X la première fois, seulement s'ils sont libres.
+  // Ajoute les en-têtes V à Y la première fois, seulement s'ils sont libres.
   async function prepare() {
-    const rows = await api.get(sheetId, at('A1:X1'));
+    const rows = await api.get(sheetId, at('A1:Y1'));
     const state = checkHeader(rows[0]);
     const headers = [];
     if (state.signFree) headers.push({ range: at('V1:W1'), values: [SIGNATURE_COLUMNS] });
     if (state.sourceFree) headers.push({ range: at('X1'), values: [[SOURCE_COLUMN]] });
+    if (state.takenFree) headers.push({ range: at('Y1'), values: [[TAKEN_COLUMN]] });
     if (headers.length) await api.update(sheetId, headers);
     return state;
   }
 
-  const readRows = async () => (await api.get(sheetId, at('A1:X'))).slice(1);
+  const readRows = async () => (await api.get(sheetId, at('A1:Y'))).slice(1);
   const readIds = async () => (await api.get(sheetId, at('A2:A'))).map((r) => r[0] ?? '');
 
   // Nouvelle ligne juste après la dernière tâche (la colonne A peut contenir des formules préremplies).
@@ -63,7 +67,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     }
     await api.insert(sheetId, TASKS_TAB, rowNumber, line);
     await keepIdUnique(task, state.signs);
-    return { ...task, createdBy: state.signs ? email : '', modifiedBy: '', source: state.marks ? source : '' };
+    return { ...task, createdBy: state.signs ? email : '', modifiedBy: '', source: state.marks ? source : '', takenBy: '' };
   }
 
   // Deux ajouts simultanés : la ligne du bas garde l'ID, l'autre en prend un neuf.
@@ -86,7 +90,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     const end = /^\d{4}-\d{2}-\d{2}/.exec(done['Fin de récurrence'])?.[0];
     if (!due || (end && due.slice(0, 10) > end)) return null;
 
-    const all = (await readRows()).filter((r) => r[1]).map((r) => toTask(r, state.marks));
+    const all = (await readRows()).filter((r) => r[1]).map((r) => toTask(r, state));
     if (hasSuccessor(all, done)) return null;
 
     const next = await add({ ...done, 'Statut': 'À faire', 'Terminé le': '', 'Date de création': '', 'Échéance': due }, state, done.ID);
@@ -133,6 +137,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
       const row = i + 2;
       const before = data.length;
       if (r[3] === from) data.push({ range: at(`D${row}`), values: [[to]] });
+      if (state.takes && r[24] === from) data.push({ range: at(`Y${row}`), values: [[to]] });
       const people = String(r[19] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
       if (people.includes(from)) data.push({ range: at(`T${row}`), values: [[people.map((p) => (p === from ? to : p)).join(', ')]] });
       if (data.length > before && state.signs) data.push({ range: at(`W${row}`), values: [[`${email} · ${formatDateTime(now())}`]] });
@@ -167,15 +172,15 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     }),
 
     async load() {
-      const rows = await api.get(sheetId, at('A1:X'));
-      const { marks } = checkHeader(rows[0]);
+      const rows = await api.get(sheetId, at('A1:Y'));
+      const header = checkHeader(rows[0]);
       let choices = BASE_CHOICES;
       try {
         choices = parseChoices(await api.get(sheetId, `'${SCHEMA_TAB}'!A1:F200`));
       } catch (error) {
         if (error.status !== 400) throw error; // onglet Schéma absent : listes par défaut
       }
-      const tasks = rows.slice(1).filter((r) => r[0]).map((r) => toTask(r, marks));
+      const tasks = rows.slice(1).filter((r) => r[0]).map((r) => toTask(r, header));
       return { tasks, choices };
     },
 
@@ -223,6 +228,7 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
       const data = Object.entries(changes)
         .filter(([field]) => COLUMNS.indexOf(field) > 0)
         .map(([field, value]) => ({ range: at(`${col(COLUMNS.indexOf(field))}${row}`), values: [[value]] }));
+      if (state.takes && 'takenBy' in changes) data.push({ range: at(`Y${row}`), values: [[changes.takenBy]] });
       if (state.signs) data.push({ range: at(`W${row}`), values: [[`${email} · ${when ?? formatDateTime(now())}`]] });
       await api.update(sheetId, data);
 

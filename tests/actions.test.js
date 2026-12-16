@@ -70,3 +70,26 @@ test('cocher une tâche libre l\'assigne à la personne', () => {
   assert.equal(changesFor('done', task({ 'Assigné à': 'Non assigné' }), 'Alex', NOW)['Assigné à'], 'Alex');
   assert.equal('Assigné à' in changesFor('done', task({ 'Assigné à': 'Noa' }), 'Alex', NOW), false);
 });
+
+test('décocher une tâche qui était libre la remet à personne ; une tâche déjà à moi le reste', () => {
+  const libre = task({ 'Assigné à': 'Non assigné' });
+  const faite = { ...libre, ...changesFor('done', libre, 'Alex', NOW) };
+  assert.equal(faite['Assigné à'], 'Alex');
+  const rouverte = { ...faite, ...changesFor('reopen', faite, 'Alex', NOW) };
+  assert.equal(rouverte['Assigné à'], 'Non assigné');
+  assert.equal(rouverte.takenBy, '');
+
+  const mienne = task({ 'Assigné à': 'Alex' });
+  const cochee = { ...mienne, ...changesFor('done', mienne, 'Alex', NOW) };
+  assert.equal({ ...cochee, ...changesFor('reopen', cochee, 'Alex', NOW) }['Assigné à'], 'Alex');
+});
+
+test('décocher : réassignée entre-temps, la tâche garde son nouveau nom', () => {
+  const t = task({ 'Statut': 'Fait', 'Assigné à': 'Sam', takenBy: 'Alex' });
+  assert.deepEqual(changesFor('reopen', t, 'Alex', NOW), { 'Statut': 'À faire', 'Terminé le': '', takenBy: '' });
+});
+
+test('cocher une tâche assignée efface une vieille marque de prise', () => {
+  const t = task({ 'Assigné à': 'Alex', takenBy: 'Alex' });
+  assert.equal(changesFor('done', t, 'Alex', NOW).takenBy, '');
+});

@@ -19,8 +19,16 @@ export function swipeActions(task, me) {
 export function changesFor(action, task, me, now = new Date()) {
   switch (action) {
     // Cocher une tâche libre la prend : on saura qui l'a faite.
-    case 'done': return { 'Statut': 'Fait', 'Terminé le': formatDateTime(now), ...(isFree(task) && { 'Assigné à': me }) };
-    case 'reopen': return { 'Statut': 'À faire', 'Terminé le': '' };
+    case 'done': return {
+      'Statut': 'Fait', 'Terminé le': formatDateTime(now),
+      // Libre : elle passe à mon nom, et on le note pour la libérer si je la décoche.
+      ...(isFree(task) ? { 'Assigné à': me, takenBy: me } : task.takenBy && { takenBy: '' }),
+    };
+    case 'reopen': return {
+      'Statut': 'À faire', 'Terminé le': '',
+      // Réassignée entre-temps : le nouveau nom reste.
+      ...(task.takenBy && { takenBy: '', ...(task.takenBy === task['Assigné à'] && { 'Assigné à': UNASSIGNED }) }),
+    };
     case 'postpone': {
       const time = task['Échéance'].slice(11) || '09:00';
       return { 'Échéance': `${addDays(formatDate(now), 1)} ${time}` };

@@ -107,3 +107,12 @@ test('envoyer : feuille de partage du téléphone, sinon copie, sinon à la main
   assert.equal(await sendInvite({ navigator: { clipboard: { writeText: refuse('NotAllowedError') } } }, data), 'manual');
   assert.equal(await sendInvite({ navigator: {} }, data), 'manual');
 });
+
+test('lien d\'invitation : porte le nom de la personne invitée, après le « # » seulement', () => {
+  const link = inviteLink(SITE, ID, { from: 'Alex', name: 'Marie-Ève' });
+  const url = new URL(link);
+  assert.equal(url.search, `?invite=${ID}`);
+  assert.equal(inviteDetails(url.hash).name, 'Marie-Ève');
+  assert.equal(inviteFromUrl(link, SITE).name, 'Marie-Ève');
+  assert.equal('name' in inviteDetails('#de=Alex'), false);
+});

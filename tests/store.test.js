@@ -67,7 +67,7 @@ test('une écriture en échec ne bloque pas les suivantes', async () => {
 test('feuille existante à 21 colonnes : en-têtes de signature ajoutés après', async () => {
   const { store, tab } = setup([]);
   await store().create(draft('un'));
-  assert.deepEqual(tab()[0].slice(21), ['Créé par (compte)', 'Modifié par (compte)', 'Suite de (récurrence)']);
+  assert.deepEqual(tab()[0].slice(21), ['Créé par (compte)', 'Modifié par (compte)', 'Suite de (récurrence)', 'Prise en cochant']);
   assert.deepEqual(tab()[0].slice(0, 21), COLUMNS);
 });
 
@@ -76,7 +76,7 @@ test('colonnes V et W déjà occupées : on n\'y touche pas', async () => {
   const s = store();
   await s.create(draft('un'));
   await s.update('T-001', { 'Statut': 'Fait' });
-  assert.deepEqual(tab()[0].slice(21), ['Mes notes', '', 'Suite de (récurrence)']); // X était libre
+  assert.deepEqual(tab()[0].slice(21), ['Mes notes', '', 'Suite de (récurrence)', 'Prise en cochant']); // X et Y étaient libres
   assert.equal(tab()[1][21] ?? '', '');
   assert.equal(tab()[1][22] ?? '', '');
 });
@@ -140,4 +140,45 @@ test('récurrente à moi cochée : la suivante reste à moi', async () => {
   const a = await s.create({ ...weekly, 'Assigné à': 'Alex' });
   const { created } = await s.update(a.ID, { 'Statut': 'Fait', 'Terminé le': '2026-12-12 15:00' });
   assert.equal(created['Assigné à'], 'Alex');
+});
+
+test('prise en cochant : notée en colonne Y, relue par un autre appareil, effacée au décochage', async () => {
+  const { store, tab } = setup();
+  const s = store();
+  await s.create({ ...draft('libre'), 'Assigné à': 'Non assigné' });
+  await s.update('T-001', { 'Statut': 'Fait', 'Assigné à': 'Alex', takenBy: 'Alex' });
+  assert.equal(tab()[0][24], 'Prise en cochant');
+  assert.equal(tab()[1][24], 'Alex');
+  const [seen] = (await store('sam@exemple.test').load()).tasks;
+  assert.equal(seen.takenBy, 'Alex');
+  await s.update('T-001', { 'Statut': 'À faire', 'Assigné à': 'Non assigné', takenBy: '' });
+  assert.equal(tab()[1][24], '');
+});
+
+test('prise en cochant : renommer le membre suit, la colonne Y déjà occupée reste intacte', async () => {
+  const { store, tab } = setup();
+  const s = store();
+  await s.create({ ...draft('libre'), 'Assigné à': 'Non assigné' });
+  await s.update('T-001', { 'Statut': 'Fait', 'Assigné à': 'Alex', takenBy: 'Alex' });
+  await s.saveMember({ from: 'Alex', to: 'Alexe' });
+  assert.equal(tab()[1][24], 'Alexe');
+
+  const own = setup(['', '', '', 'Mon budget']);
+  const other = own.store();
+  await other.create(draft('x'));
+  own.tab()[1][24] = '45 $';
+  await other.update('T-001', { 'Statut': 'Fait', takenBy: 'Alex' });
+  assert.equal(own.tab()[0][24], 'Mon budget');
+  assert.equal(own.tab()[1][24], '45 $');
+  assert.equal((await other.load()).tasks[0].takenBy, '');
+});
+
+test('tâche récurrente prise en cochant : la suivante naît libre et sans marque', async () => {
+  const { store, tab } = setup();
+  const s = store();
+  await s.create({ ...draft('bacs'), 'Assigné à': 'Non assigné', 'Récurrente ?': 'Oui', 'Fréquence': 'Hebdomadaire', 'Échéance': '2026-12-12 18:00' });
+  const { created } = await s.update('T-001', { 'Statut': 'Fait', 'Assigné à': 'Alex', takenBy: 'Alex' });
+  assert.equal(created['Assigné à'], 'Non assigné');
+  assert.equal(created.takenBy, '');
+  assert.equal(tab().find((r) => r[0] === created.ID)[24] ?? '', '');
 });
