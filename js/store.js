@@ -1,5 +1,6 @@
 // Lecture et écriture d'un tableau. Les lignes se retrouvent par ID ; rien n'est jamais effacé.
-import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices, UNASSIGNED } from './schema.js';
+import { COLUMNS, SIGNATURE_COLUMNS, SOURCE_COLUMN, TASKS_TAB, SCHEMA_TAB, BASE_CHOICES, rowToTask, taskToRow, nextId, parseChoices, UNASSIGNED, ACCOUNTS } from './schema.js';
+import { isFree } from './actions.js';
 import { changeMembers } from './members.js';
 import { t } from './i18n.js';
 import { formatDateTime, hasPassed, upcomingOccurrence, isLaterOccurrence } from './dates.js';
@@ -114,11 +115,12 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
     }
   }
 
-  async function writePeople(rows, names) {
-    const list = [UNASSIGNED, ...names].join(', ');
-    const index = (rows ?? []).findIndex((r) => r[0] === TASKS_TAB && r[1] === PEOPLE);
+  // La colonne F d'une ligne de l'onglet Schéma ; la ligne (et l'onglet) sont créés au besoin.
+  async function writeList(rows, field, values) {
+    const list = values.join(', ');
+    const index = (rows ?? []).findIndex((r) => r[0] === TASKS_TAB && r[1] === field);
     if (index >= 0) return api.update(sheetId, [{ range: schemaAt(`F${index + 1}`), values: [[list]] }]);
-    const line = [TASKS_TAB, PEOPLE, '', '', '', list];
+    const line = [TASKS_TAB, field, '', '', '', list];
     if (rows?.length) return api.update(sheetId, [{ range: schemaAt(`A${rows.length + 1}`), values: [line] }]);
     if (!rows) await api.addTab(sheetId, SCHEMA_TAB);
     return api.update(sheetId, [{ range: schemaAt('A1'), values: [['Table', 'Champ', 'Obligatoire ?', 'Unique ?', 'Type / Format', 'Choix possibles'], line] }]);
@@ -148,8 +150,20 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
       const state = renamed && renamed !== change.from ? await prepare() : null;
       // Les tâches d'abord : si ça coupe en route, l'ancien nom est encore dans la liste et on peut recommencer.
       if (state) await renameInTasks(change.from, renamed, state);
-      await writePeople(rows, next);
+      await writeList(rows, PEOPLE, [UNASSIGNED, ...next]);
+      const accounts = parseChoices(rows ?? [])[ACCOUNTS];
+      if (change.from != null && accounts.includes(change.from)) {
+        await writeList(rows, ACCOUNTS, accounts.flatMap((n) => (n !== change.from ? [n] : renamed ? [renamed] : [])));
+      }
       return next;
+    }),
+
+    // Ce membre a un compte Google : lui seul cochera ses tâches. Sans onglet Schéma, rien à noter.
+    markAccount: (name) => serial(async () => {
+      const rows = await readSchema();
+      if (!rows) return;
+      const accounts = parseChoices(rows)[ACCOUNTS];
+      if (!accounts.includes(name)) await writeList(rows, ACCOUNTS, [...accounts, name]);
     }),
 
     async load() {
@@ -214,7 +228,9 @@ export function createStore(api, sheetId, { email, now = () => new Date() }) {
 
       const before = rowToTask(rows[index]);
       if (changes['Statut'] !== 'Fait' || (before['Statut'] === 'Fait' && !retry)) return { created: null };
-      return { created: await followUp({ ...before, ...changes }, state) };
+      // Libre avant la coche : la série reste libre. À la reprise d'un envoi, la ligne porte déjà le nom ajouté par la coche.
+      const free = isFree(before) || (retry && 'Assigné à' in changes);
+      return { created: await followUp({ ...before, ...changes, ...(free && { 'Assigné à': UNASSIGNED }) }, state) };
     }),
   };
 }

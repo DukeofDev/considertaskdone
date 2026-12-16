@@ -82,3 +82,10 @@ test('mauvaise feuille (ni « Tâches » ni « Tasks ») : un message clair', as
   const api = sheetLanguage(memoryApi({ s1: { 'Feuille 1': [[]] } }));
   await assert.rejects(api.get('s1', `'${TASKS_TAB}'!A1:X`), /pas les bonnes colonnes/);
 });
+
+test('feuille anglaise : la liste des comptes garde les noms tels quels', async () => {
+  const { store } = await english();
+  await store.markAccount('Alex');
+  await store.saveMember({ from: 'Alex', to: 'Sam' });
+  assert.deepEqual((await store.load()).choices['Comptes'], ['Sam']);
+});

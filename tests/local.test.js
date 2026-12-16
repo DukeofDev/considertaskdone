@@ -215,3 +215,12 @@ test('réponse perdue et minute qui change pendant l\'envoi : on ne se prend pas
   assert.equal(rows().length, 2);
   assert.equal(notices.length, 0);
 });
+
+test('comptes : la copie de l\'appareil les garde hors ligne', async () => {
+  const { device, net } = setup();
+  const phone = device();
+  await phone.markAccount('Alex');
+  await phone.load();
+  net.up = false;
+  assert.deepEqual((await phone.cached()).choices['Comptes'], ['Alex']);
+});

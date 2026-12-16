@@ -96,3 +96,41 @@ test('une nouvelle personne est ajoutée à la liste « Assigné à » du Schém
   await s.addPerson('Sam');
   assert.deepEqual((await s.load()).choices['Assigné à'], ['Non assigné', 'Alex', 'Sam']);
 });
+
+test('comptes : marqués une fois, suivent le renommage et la suppression', async () => {
+  const { store, api } = setup();
+  const s = store();
+  await s.saveMember({ to: 'Sam' });
+  await s.markAccount('Sam');
+  await s.markAccount('Sam');
+  assert.deepEqual((await s.load()).choices['Comptes'], ['Sam']);
+  await s.saveMember({ from: 'Sam', to: 'Samuel' });
+  assert.deepEqual((await s.load()).choices['Comptes'], ['Samuel']);
+  await s.saveMember({ from: 'Samuel' });
+  assert.deepEqual((await s.load()).choices['Comptes'], []);
+  assert.equal(api.data.s1['Schéma'].filter((r) => r[1] === 'Comptes').length, 1);
+});
+
+const weekly = { ...draft('bacs'), 'Assigné à': 'Non assigné', 'Récurrente ?': 'Oui', 'Fréquence': 'Hebdomadaire', 'Échéance': '2026-12-12 18:00' };
+const checked = { 'Statut': 'Fait', 'Terminé le': '2026-12-12 15:00', 'Assigné à': 'Alex' };
+
+test('récurrente libre cochée : la suivante reste libre', async () => {
+  const s = setup().store();
+  const a = await s.create(weekly);
+  const { created } = await s.update(a.ID, checked);
+  assert.equal(created['Assigné à'], 'Non assigné');
+});
+
+test('récurrente libre cochée, reprise après une réponse perdue : la suivante reste libre', async () => {
+  const s = setup().store();
+  const a = await s.create({ ...weekly, 'Statut': 'Fait', 'Assigné à': 'Alex' }); // le premier envoi a déjà écrit la ligne
+  const { created } = await s.update(a.ID, checked, { retry: true });
+  assert.equal(created['Assigné à'], 'Non assigné');
+});
+
+test('récurrente à moi cochée : la suivante reste à moi', async () => {
+  const s = setup().store();
+  const a = await s.create({ ...weekly, 'Assigné à': 'Alex' });
+  const { created } = await s.update(a.ID, { 'Statut': 'Fait', 'Terminé le': '2026-12-12 15:00' });
+  assert.equal(created['Assigné à'], 'Alex');
+});

@@ -218,5 +218,6 @@ export function createLocal({ remote, db, key, email, now = () => new Date(), on
       return names;
     },
     addPerson: (name) => remote.addPerson(name),
+    markAccount: (name) => remote.markAccount(name),
   };
 }
