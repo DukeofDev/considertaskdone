@@ -448,6 +448,8 @@ def partage(browser, errors):
     alex.locator('#create').click()
     opened(alex)
     alex.get_by_role('button', name='Membres').click()
+    expect(alex.locator('#people .people')).to_be_visible()
+    expect(alex.get_by_role('button', name='Choisir un autre membre')).to_have_count(0)   # le nom ne se change pas
     card_ = alex.locator('#people .invitation')
     expect(card_).to_have_count(0)
     fake.share_denied = True                                   # Google refuse : rien n'est ajouté
@@ -778,8 +780,6 @@ def offline(browser, errors):
     page.get_by_label('Nouveau nom de Alex').fill('Alexandre')
     page.get_by_role('button', name='OK').click()
     expect(page.locator('#people .error')).to_contain_text('Pas de réseau')
-    page.get_by_role('button', name='Choisir un autre membre').click()
-    expect(page.locator('#toast')).to_contain_text('Pas de réseau')
     page.reload()
     expect(page.locator('[data-section="mine"] .card', has_text='écrite sans réseau')).to_be_visible()
 
@@ -2050,7 +2050,7 @@ def multi_android(browser, errors):
     print('OK  plusieurs tableaux (Android) : alarmes, widget, gestes sans écran dans la bonne feuille, partage retiré')
 
 def multi_essai(browser, errors):
-    """Appli Android, deux tableaux : essai, texte partagé, « Ce n'est pas toi ? » et écran d'achat."""
+    """Appli Android, deux tableaux : essai, texte partagé et écran d'achat."""
     fake = FakeGoogle()
     page = visitor(browser, errors, fake)
     page.route('https://accounts.google.com/gsi/client', lambda r: r.abort())
@@ -2132,27 +2132,6 @@ def multi_essai(browser, errors):
     expect(page.locator('#people')).to_be_hidden()
     expect(title).to_be_visible()
     close()
-
-    # « Ce n'est pas toi ? » vise le tableau dont on regarde les membres, pas l'autre.
-    page.locator('.sheetbar button[data-sheet="feuille1"]').click()
-    page.locator('.sheetbar button', has_text='Tous').click()
-    members_of(second)
-    page.locator('#people').get_by_role('button', name='Choisir un autre membre').click()
-    page.locator('select[name="known"]').select_option(label='Autre nom')
-    page.locator('input[name="other"]').fill('Robin')
-    page.locator('#identity').click()
-    expect(page.locator('.sheetbar button')).to_have_count(3)
-    mine = lambda sid: page.evaluate(f"JSON.parse(localStorage.getItem('tp.me.{sid}.alex@exemple.test'))")
-    assert (mine('feuille1'), mine('feuille2')) == ('Alex', 'Robin'), (mine('feuille1'), mine('feuille2'))
-    people = lambda sid: next(r for r in fake.sheets[sid]['tabs']['Schéma'] if r[:2] == ['Tâches', 'Assigné à'])[5]
-    assert 'Robin' in people('feuille2') and 'Robin' not in people('feuille1'), (people('feuille1'), people('feuille2'))
-    eventually(alarms, lambda f: f == ['feuille1 avant la fin 1'])                    # dans le 2e, c'est Robin qui sonne
-    members_of(second)
-    page.locator('#people').get_by_role('button', name='Choisir un autre membre').click()
-    page.locator('select[name="known"]').select_option('Alex')
-    page.locator('#identity').click()
-    expect(page.locator('.sheetbar button')).to_have_count(3)
-    eventually(alarms, bounded)
 
     fake.down = True                                                                  # un ajout du 2e tableau pas encore envoyé
     page.locator('#add').click()
@@ -2445,30 +2424,12 @@ def accueil(browser, errors):
     page.reload()
     opened(page)
 
-    # Choisir un autre membre : même si le prénom Google correspond à un membre, on le demande.
-    ouvrir()
-    page.get_by_role('button', name='Choisir un autre membre').click()
-    expect(page.locator('select[name="known"]')).to_have_value('Alexandre')
-    page.locator('select[name="known"]').select_option('Robin')
-    page.locator('#identity').click()
-    opened(page)
-    assert people() == 'Non assigné, Zoé, Alexandre, Robin', people()
-    expect(page.locator('[data-section="mine"] .card', has_text='garage')).to_have_count(0)
-    fake.user = ('alex@exemple.test', 'Robin')
-    ouvrir()
-    page.get_by_role('button', name='Choisir un autre membre').click()
-    page.locator('select[name="known"]').select_option('Alexandre')
-    page.locator('#identity').click()
-    opened(page)
-    expect(page.locator('[data-section="mine"] .card', has_text='garage')).to_have_count(1)
-
     fake.sheets['feuille1']['access']['alex@exemple.test'] = 'reader'   # lecture seule : pas de renommage
     page.reload()
     expect(page.locator('.banner')).to_contain_text('Lecture seule')
     ouvrir()
     expect(page.get_by_role('button', name='Renommer Alexandre')).to_have_count(0)
-    expect(page.get_by_role('button', name='Choisir un autre membre')).to_be_visible()
-    print('OK  accueil : membres, tableaux et aide à portée ; nom affiché renommé ou autre membre choisi')
+    print('OK  accueil : membres, tableaux et aide à portée ; nom affiché renommé')
 
 with sync_playwright() as p:
     browser = p.chromium.launch()

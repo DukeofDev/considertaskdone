@@ -633,7 +633,6 @@ function openMembers(form, sheet = current) {
   let invitation = null;
   const draw = () => peopleBox.replaceChildren(peoplePanel({
     names: members(sheet), me: sheet.me, readOnly: sheet.readOnly, save, redraw: draw, onClose: () => peopleBox.close(),
-    onIdentity: demo || form ? null : () => { peopleBox.close(); changeIdentity(sheet); },
     sharing: demo ? null : { share, send, copy, resend: () => { invitation = { email: '' }; draw(); peopleBox.scrollTop = 0; }, invitation },
   }));
   const link = (name) => inviteLink(site, sheet.id, { from: session.name || sheet.me, board: sheet.title, name });
@@ -1262,9 +1261,9 @@ function guessName(names, from) {
   return (mine && others.find((n) => mine.startsWith(fold(n)) || fold(n).startsWith(mine))) || (others.length === 1 ? others[0] : '');
 }
 
-function askIdentity(names, { current = null, joining = null } = {}) {
+function askIdentity(names, { joining = null } = {}) {
   return new Promise((resolve) => {
-    const guess = joining ? guessName(names, joining.from) : names.includes(current) ? current : names[0];
+    const guess = joining ? guessName(names, joining.from) : names[0];
     const known = select('known', [...names, OTHER], guess, {}, (name) => (name === OTHER ? t('Autre nom') : name));
     if (!names.length) known.value = OTHER;
     else if (!guess) {
@@ -1395,7 +1394,7 @@ async function revalidate() {
 }
 
 // Rend vrai si le tableau vient d'être ajouté à la liste.
-async function openBoard(id, { ask = false, joining = null, keep = false } = {}) {
+async function openBoard(id, { joining = null, keep = false } = {}) {
   const candidate = boardStore(id);
   const saved = demo ? DEMO_ME : store.get(userKey(`me.${id}`));
   const added = !demo && !knows(id);
@@ -1414,10 +1413,9 @@ async function openBoard(id, { ask = false, joining = null, keep = false } = {})
   const names = data.choices['Assigné à'].filter((n) => n !== UNASSIGNED);
   // Un nom retiré de la liste ailleurs n'est pas rajouté en silence : on redemande.
   const trusted = saved && (!names.length || names.includes(saved) || !info.canEdit) ? saved : null;
-  const before = sheets.get(id)?.me;
   // Invitée par son nom : on ne le redemande pas (un nom déjà retenu sur l'appareil passe avant).
-  let name = trusted ?? matchName(joining?.name, names) ?? (ask ? null : matchName(session?.name, names));
-  if (!name) name = (await askIdentity(names, { current: ask ? before : null, joining })).replaceAll(',', ' ');
+  let name = trusted ?? matchName(joining?.name, names) ?? matchName(session?.name, names);
+  if (!name) name = (await askIdentity(names, { joining })).replaceAll(',', ' ');
   if (!demo) {
     store.set(userKey(`me.${id}`), name);
     remember({ id, title: info.title });
@@ -1449,13 +1447,6 @@ function openSettings() {
 }
 
 // Sans réseau, le nom d'avant est remis : le tableau doit rester lisible.
-function changeIdentity({ id }) {
-  const key = userKey(`me.${id}`);
-  const before = store.get(key);
-  store.set(key, null);
-  openBoard(id, { ask: true, keep: true }).catch((e) => { store.set(key, before); toast(friendly(e)); });
-}
-
 // Tirer vers le bas pour actualiser.
 let pullFrom = null;
 addEventListener('touchstart', (e) => { pullFrom = scrollY === 0 && !dialog.open ? e.touches[0].clientY : null; }, { passive: true });

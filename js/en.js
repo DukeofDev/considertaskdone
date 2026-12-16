@@ -115,7 +115,6 @@ export default {
   "Ton nom": "Your name",
   "Continuer": "Continue",
   "Changer de tableau": "Switch board",
-  "Ce n'est pas toi ? Choisir un autre membre": "Not you? Choose another member",
   "Réglages enregistrés": "Settings saved",
   "Enregistrer": "Save",
   "Ta connexion a expiré. Reconnecte-toi.": "Your session has expired. Sign in again.",
