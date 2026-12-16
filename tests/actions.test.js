@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { swipeActions, changesFor, validate, defaults, REMEMBERED } from '../js/actions.js';
+import { swipeActions, changesFor, validate, defaults, REMEMBERED, canToggle } from '../js/actions.js';
 import { rowToTask } from '../js/schema.js';
 
 const NOW = new Date(2026, 11, 12, 15, 0);
@@ -14,7 +14,7 @@ test('gestes selon l\'assignation', () => {
 });
 
 test('Fait remplit Terminé le', () => {
-  assert.deepEqual(changesFor('done', task(), 'Alex', NOW), { 'Statut': 'Fait', 'Terminé le': '2026-12-12 15:00' });
+  assert.deepEqual(changesFor('done', task({ 'Assigné à': 'Alex' }), 'Alex', NOW), { 'Statut': 'Fait', 'Terminé le': '2026-12-12 15:00' });
 });
 
 test('Reporter : demain à la même heure, 9 h sans échéance', () => {
@@ -54,4 +54,19 @@ test('défauts du formulaire, derniers choix mémorisés', () => {
   assert.ok(!REMEMBERED.includes('Rappel ?'));
   assert.equal(defaults('Alex', { 'Priorité': 'Haute', 'Tâche': 'non' })['Priorité'], 'Haute');
   assert.equal(defaults('Alex', { 'Tâche': 'non' })['Tâche'], '');
+});
+
+test('cocher : la sienne, une libre, ou celle d\'un membre sans compte', () => {
+  const accounts = ['Alex', 'Sam'];
+  assert.equal(canToggle({ 'Assigné à': 'Alex' }, 'Alex', accounts), true);
+  assert.equal(canToggle({ 'Assigné à': 'Sam' }, 'Alex', accounts), false);
+  assert.equal(canToggle({ 'Assigné à': 'Noa' }, 'Alex', accounts), true);
+  assert.equal(canToggle({ 'Assigné à': '' }, 'Alex', accounts), true);
+  assert.equal(canToggle({ 'Assigné à': 'Non assigné' }, 'Alex', accounts), true);
+  assert.equal(canToggle({ 'Assigné à': 'Sam' }, 'Alex'), true);
+});
+
+test('cocher une tâche libre l\'assigne à la personne', () => {
+  assert.equal(changesFor('done', task({ 'Assigné à': 'Non assigné' }), 'Alex', NOW)['Assigné à'], 'Alex');
+  assert.equal('Assigné à' in changesFor('done', task({ 'Assigné à': 'Noa' }), 'Alex', NOW), false);
 });

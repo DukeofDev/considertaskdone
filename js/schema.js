@@ -11,6 +11,8 @@ export const SIGNATURE_COLUMNS = ['Créé par (compte)', 'Modifié par (compte)'
 // Colonne X : ID de la tâche récurrente qui a produit cette ligne (évite les doublons).
 export const SOURCE_COLUMN = 'Suite de (récurrence)';
 export const UNASSIGNED = 'Non assigné';
+// Ligne de l'onglet Schéma : les membres qui ont un compte Google, donc qui cochent eux-mêmes.
+export const ACCOUNTS = 'Comptes';
 
 export const BASE_CHOICES = {
   'Assigné à': [UNASSIGNED],
@@ -37,10 +39,10 @@ export function nextId(ids) {
 }
 
 export function parseChoices(rows) {
-  const out = { ...BASE_CHOICES };
+  const out = { ...BASE_CHOICES, [ACCOUNTS]: [] };
   for (const row of rows) {
     const [table, field, , , , list] = row;
-    if (table !== TASKS_TAB || !(field in BASE_CHOICES)) continue;
+    if (table !== TASKS_TAB || !(field in out)) continue;
     const values = String(list ?? '').split(',').map((s) => s.trim()).filter(Boolean);
     if (values.length) out[field] = values;
   }

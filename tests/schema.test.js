@@ -53,3 +53,8 @@ test('le prénom Google est rapproché de la liste sans accents ni casse', () =>
   assert.equal(S.matchName('Inconnu', names), null);
   assert.equal(S.matchName('', names), null);
 });
+
+test('liste des comptes lue dans l\'onglet Schéma', () => {
+  assert.deepEqual(S.parseChoices([['Tâches', 'Comptes', '', '', '', 'Alex, Sam']])[S.ACCOUNTS], ['Alex', 'Sam']);
+  assert.deepEqual(S.parseChoices([])[S.ACCOUNTS], []);
+});

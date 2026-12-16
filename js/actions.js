@@ -4,16 +4,22 @@ import { formatDate, formatDateTime, addDays } from './dates.js';
 
 export const isOpen = (t) => t['Statut'] !== 'Fait' && t['Statut'] !== 'Annulé';
 
+export const isFree = (t) => !t['Assigné à'] || t['Assigné à'] === UNASSIGNED;
+
+// Cocher et décocher : la sienne, une libre, ou celle d'un membre sans compte Google (personne d'autre ne le ferait).
+export const canToggle = (task, me, accounts = []) => isFree(task) || task['Assigné à'] === me || !accounts.includes(task['Assigné à']);
+
 export function swipeActions(task, me) {
   if (!isOpen(task)) return { left: null, right: null };
   if (task['Assigné à'] === me) return { left: 'done', right: 'postpone' };
-  if (!task['Assigné à'] || task['Assigné à'] === UNASSIGNED) return { left: 'claim', right: 'cancel' };
+  if (isFree(task)) return { left: 'claim', right: 'cancel' };
   return { left: null, right: null };
 }
 
 export function changesFor(action, task, me, now = new Date()) {
   switch (action) {
-    case 'done': return { 'Statut': 'Fait', 'Terminé le': formatDateTime(now) };
+    // Cocher une tâche libre la prend : on saura qui l'a faite.
+    case 'done': return { 'Statut': 'Fait', 'Terminé le': formatDateTime(now), ...(isFree(task) && { 'Assigné à': me }) };
     case 'reopen': return { 'Statut': 'À faire', 'Terminé le': '' };
     case 'postpone': {
       const time = task['Échéance'].slice(11) || '09:00';
