@@ -25,6 +25,13 @@ export const involves = (t, me) => {
   return t['Assigné à'] === name || (t['Type'] === 'Rendez-vous' && list(t['Participants']).includes(name));
 };
 
+// Plus rien à faire aujourd'hui : aucune tâche à moi en retard, du jour ou sans date.
+export function clearedDay(tasks, me, now = new Date()) {
+  const today = formatDateTime(now).slice(0, 10);
+  return !tasks.some((t) => isOpen(t) && t['Type'] !== 'Rendez-vous' && t['Assigné à'] === nameFor(me, t)
+    && (!t['Échéance'] || t['Échéance'].slice(0, 10) <= today));
+}
+
 export function home(tasks, me, now = new Date()) {
   const open = sort(tasks.filter(isOpen));
   const stamp = formatDateTime(now);

@@ -74,3 +74,19 @@ test('accueil : les tâches cochées aujourd\'hui restent visibles', () => {
   const view = V.home([t('a', '2026-12-13 08:00'), t('b', '2026-12-13 11:00'), t('c', '2026-12-12 23:00'), t('d', '2026-12-13 09:00', 'Sam'), t('e', '', 'Alex', 'À faire')], 'Alex', now);
   assert.deepEqual(view.done.map((x) => x['ID']), ['b', 'a']);
 });
+
+test('journée vidée : retards, jour et sans date comptent, pas demain', () => {
+  const now = new Date(2026, 11, 15, 12, 0);
+  const base = { 'Assigné à': 'Alex', 'Type': 'Tâche', 'Statut': 'À faire' };
+  assert.equal(V.clearedDay([{ ...base, 'Échéance': '2026-12-16 09:00' }], 'Alex', now), true);
+  for (const due of ['2026-12-14 09:00', '2026-12-15 18:00', '']) {
+    assert.equal(V.clearedDay([{ ...base, 'Échéance': due }], 'Alex', now), false);
+  }
+});
+
+test('journée vidée : ni les rendez-vous, ni les tâches faites, ni celles des autres ne comptent', () => {
+  const now = new Date(2026, 11, 15, 12, 0);
+  const base = { 'Assigné à': 'Alex', 'Type': 'Tâche', 'Statut': 'À faire', 'Échéance': '2026-12-15 18:00', 'Participants': '' };
+  const rest = [{ ...base, 'Type': 'Rendez-vous' }, { ...base, 'Statut': 'Fait' }, { ...base, 'Assigné à': 'Sam' }, { ...base, 'Assigné à': 'Non assigné' }];
+  assert.equal(V.clearedDay(rest, () => 'Alex', now), true);
+});

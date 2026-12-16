@@ -569,7 +569,8 @@ function act(action, task) {
   const saved = apply(task, changes, (created) => { next = created; });
   const messages = { postpone: t('Reportée à demain'), claim: t('C\'est à toi'), cancel: t('Supprimée'), reopen: t('Remise à faire') };
   let message = messages[action];
-  if (action === 'done') message = celebrate();
+  // La dernière du jour : l'écran vide parle de lui-même, sans confettis.
+  if (action === 'done') message = celebrate({ confetti: !views.clearedDay(shownTasks(), meOf) });
   if (action === 'postpone') softly();
   const undo = () => apply(sheet.tasks.find((x) => x['ID'] === id) ?? task, previous);
   toast(message, undo);

@@ -26,10 +26,10 @@ function notes(frequencies, volume) {
 
 export const CHEERS = ['Bravo !', 'Une de moins !', 'Bien joué !', 'Ça avance !', 'Super !'];
 
-export function celebrate() {
+export function celebrate({ confetti = true } = {}) {
   notes([659.25, 830.61, 987.77], 0.09);
   navigator.vibrate?.([30, 40, 60]);
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (confetti && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     for (let i = 0; i < 28; i++) {
       const bit = document.createElement('i');
       bit.className = 'confetti';
