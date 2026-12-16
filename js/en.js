@@ -181,6 +181,7 @@ export default {
   "Non": "No",
   "Nom à ajouter": "Name to add",
   "Membres": "Members",
+  "Seule la personne assignée peut cocher cette tâche.": "Only the assigned person can check this task.",
   "Ce courriel n'est pas valide.": "That email address is not valid.",
   "Partager la feuille avec {name}": "Share the sheet with {name}",
   "Courriel de {name}": "{name}'s email",

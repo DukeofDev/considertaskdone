@@ -12,14 +12,14 @@ export function when(due) {
 }
 
 // `sheet` : { title, color }, seulement quand plusieurs tableaux sont connectés.
-export function card(task, { me, late, readOnly, sheet, onAction, onDetail }) {
+export function card(task, { me, late, readOnly, canCheck = true, sheet, onAction, onDetail }) {
   const actions = readOnly || task.pending ? { left: null, right: null } : swipeActions(task, me);
   const done = task['Statut'] === 'Fait';
   const meta = [when(task['Échéance']), task['Assigné à'] !== me && label('Assigné à', task['Assigné à']), label('Lieu', task['Lieu']), task['Priorité'] === 'Haute' && `❗ ${label('Priorité', 'Haute')}`].filter(Boolean);
 
   const check = h('input', {
     type: 'checkbox', className: 'check', checked: done,
-    disabled: readOnly || task.pending || task['Statut'] === 'Annulé',
+    disabled: readOnly || !canCheck || task.pending || task['Statut'] === 'Annulé',
     'aria-label': t('Fait : {title}', { title: task['Tâche'] }),
     onchange: () => {
       if (done) return onAction('reopen', task);

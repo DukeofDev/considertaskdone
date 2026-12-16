@@ -55,7 +55,7 @@ export function peoplePanel({ names, me, readOnly, save, sharing, redraw, onClos
       const input = h('input', { type: 'email', 'aria-label': t('Courriel de {name}', { name }), placeholder: t('Courriel Google (Gmail)') });
       tr.replaceChildren(h('td', { colSpan: 2 }, h('form', { className: 'inlineform', noValidate: true, onsubmit: (e) => {
         e.preventDefault();
-        attempt(e.submitter, async () => { await share(address(input.value)); redraw(); });
+        attempt(e.submitter, async () => { await share(address(input.value), name); redraw(); });
       } }, input, h('button', { type: 'submit', className: 'primary' }, t('Partager')), h('button', { type: 'button', className: 'ghost', onclick: show }, t('Annuler')))));
       input.focus();
     };
@@ -72,7 +72,7 @@ export function peoplePanel({ names, me, readOnly, save, sharing, redraw, onClos
   // Le partage d'abord : s'il est refusé, rien n'est ajouté et on peut recommencer.
   const add = async () => {
     changeMembers(names, { to: input.value });
-    if (email?.value.trim()) await share(address(email.value));
+    if (email?.value.trim()) await share(address(email.value), input.value);
     await save({ to: input.value });
   };
   return h('div', { className: 'stack' },

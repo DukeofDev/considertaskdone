@@ -205,7 +205,11 @@ export function taskForm({ task, choices, editing, analyze, sheets, onMembers, o
       asked.scrollIntoView({ block: 'center' });
       return;
     }
-    onSubmit(values, initial);
+    const refused = onSubmit(values, initial);
+    if (refused) {
+      status.textContent = refused;
+      status.scrollIntoView({ block: 'center' });
+    }
   }
 
   const places = () => choices['Lieu'].map((v) => option(label('Lieu', v)));

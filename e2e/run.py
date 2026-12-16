@@ -311,6 +311,9 @@ def add(page, title, expected):
     page.get_by_role('button', name='Ajouter', exact=True).click()
     expect(page.locator('#toast')).to_contain_text(f'Ajoutée : {expected}')
 
+def comptes(fake, sid):
+    return next((r[5] for r in fake.sheets[sid]['tabs']['Schéma'] if r[1] == 'Comptes'), '')
+
 def overdue_recurrence(browser, errors):
     fake = FakeGoogle()
     page = visitor(browser, errors, fake)
@@ -385,9 +388,24 @@ def google(browser, errors):
     expect(sam.locator('.card', has_text='tâche de Sam').first.locator('.body')).to_have_text('tâche de Sam')   # pas de « 0 » parasite
     assert 'Sam' in fake.sheets['feuille1']['tabs']['Schéma'][4][5], fake.sheets['feuille1']['tabs']['Schéma'][4]
     sam.locator('[data-tab="all"]').click()
-    sam.locator('.card', has_text='Acheter du lait').locator('.check').click()
+    assert comptes(fake, 'feuille1') == 'Alex, Sam', comptes(fake, 'feuille1')     # chacun a choisi son nom
+    lait = sam.locator('.card', has_text='Acheter du lait')
+    expect(lait.locator('.check')).to_be_disabled()                                  # à Alex, qui a son compte
+    lait.locator('.front').dispatch_event('keydown', {'key': 'Enter'})            # les détails restent accessibles
+    sam.locator('#dialog').get_by_role('button', name='Modifier').click()
+    sam.locator('select[name="Statut"]').select_option('Fait')
+    sam.get_by_role('button', name='Enregistrer').click()
+    expect(sam.locator('#dialog')).to_contain_text('Seule la personne assignée')   # le formulaire reste ouvert
+    sam.locator('#dialog').get_by_role('button', name='Fermer').click()
+    sam.locator('.card', has_text='tâche de Sam').locator('.check').click()
     sam.wait_for_timeout(2000)
-    assert tasks[1][5] == 'Fait' and tasks[1][22].startswith('sam@exemple.test'), tasks[1]
+    assert tasks[1][5] == 'À faire', tasks[1]
+    assert tasks[3][5] == 'Fait' and tasks[3][22].startswith('sam@exemple.test'), tasks[3]
+    tasks[2][3] = 'Léo'                                            # membre sans compte : tout le monde coche
+    sam.reload()
+    opened(sam)
+    sam.locator('[data-tab="all"]').click()
+    expect(sam.locator('.card', has_text='<img').locator('.check')).to_be_enabled()
 
     sam.evaluate("(() => { const s = JSON.parse(localStorage.getItem('tp.session')); s.expires = 1; localStorage.setItem('tp.session', JSON.stringify(s)); })()")
     sam.reload()
@@ -442,6 +460,7 @@ def partage(browser, errors):
     alex.get_by_role('button', name='Ajouter un membre').click()
     expect(alex.locator('.people tr[data-name="Marie"]')).to_be_visible()
     expect(card_).to_contain_text('marie@exemple.test')
+    assert comptes(fake, sid) == 'Alex, Marie', comptes(fake, sid)   # partagé depuis l'appli : elle a un compte
     send = card_.get_by_role('button', name="Envoyer l'invitation")
     expect(send).to_be_in_viewport()
     shot(alex, 'inviter-envoyer')
@@ -474,6 +493,7 @@ def partage(browser, errors):
     alex.get_by_role('button', name='Partager', exact=True).click()
     expect(card_).to_contain_text('robin@exemple.test')
     assert len(fake.shares) == 2
+    assert comptes(fake, sid) == 'Alex, Marie, Robin', comptes(fake, sid)
     alex.get_by_role('button', name='Terminé').click()
     alex.get_by_role('button', name='Membres').click()      # plus tard : renvoyer le lien, sans repartager
     expect(card_).to_have_count(0)

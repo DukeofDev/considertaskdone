@@ -16,8 +16,8 @@ import { widgetFor } from './widget.js';
 import { colorOf, colored, upsert, splitKey } from './boards.js';
 import { shareDraft } from './share.js';
 import * as views from './views.js';
-import { changesFor, validate, defaults, REMEMBERED } from './actions.js';
-import { COLUMNS, UNASSIGNED, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName, fold } from './schema.js';
+import { changesFor, validate, defaults, canToggle, isFree, REMEMBERED } from './actions.js';
+import { COLUMNS, UNASSIGNED, ACCOUNTS, TASKS_TAB, SCHEMA_TAB, templateSheets, matchName, fold } from './schema.js';
 import { formatDate, weekDays, addDays } from './dates.js';
 import { THEMES, NEUTRAL } from './themes.js';
 import { celebrate, softly } from './effects.js';
@@ -592,6 +592,10 @@ async function saveMember(change, sheet = current) {
   }
   sheet.choices = { ...sheet.choices, 'Assigné à': [UNASSIGNED, ...names] };
   const renamed = {};
+  if (change.from != null) { // la liste des comptes suit, comme dans la feuille
+    const to = change.to?.trim().replace(/\s+/g, ' ');
+    sheet.choices[ACCOUNTS] = (sheet.choices[ACCOUNTS] ?? []).flatMap((n) => (n !== change.from ? [n] : to ? [to] : []));
+  }
   if (change.from != null && change.to != null) {
     // Le nom tel que la feuille l'a écrit ; pas sa position, la liste a pu changer ailleurs.
     const to = change.to.trim().replace(/\s+/g, ' ');
@@ -609,6 +613,17 @@ async function saveMember(change, sheet = current) {
   render();
   mirror(); // un membre renommé ou supprimé change qui sonne
   return renamed;
+}
+
+// Ce membre a un compte Google : lui seul cochera ses tâches. Raté (sans réseau), c'est repris à la prochaine ouverture.
+async function noteAccount(sheet, name = sheet?.me) {
+  const known = sheet?.choices[ACCOUNTS] ?? [];
+  if (demo || !sheet || sheet.readOnly || known.includes(name)) return;
+  try {
+    await sheet.repo.markAccount(name);
+    sheet.choices = { ...sheet.choices, [ACCOUNTS]: [...known, name] };
+    render();
+  } catch { /* repris à la prochaine ouverture */ }
 }
 
 // Deuxième fenêtre, par-dessus le formulaire : rien de ce qui est tapé n'est perdu.
@@ -633,7 +648,7 @@ function openMembers(form, sheet = current) {
       : t('Je t\'invite à notre liste de tâches partagée. Touche le lien pour la voir.'),
   }));
   const copy = async () => outcome(await copyLink(navigator, link()));
-  async function share(email) {
+  async function share(email, name) {
     try {
       // Le courriel de Google sert de secours : son bouton « Ouvrir » mène à la feuille, pas à l'appli.
       await shareSheet(keeper.fetch((...request) => fetch(...request)), await token(), sheet.id,
@@ -641,6 +656,7 @@ function openMembers(form, sheet = current) {
     } catch (error) {
       throw new Error(error instanceof TypeError ? friendly(error) : error.message);
     }
+    await noteAccount(sheet, name.trim().replace(/\s+/g, ' '));
     invitation = { email };
     peopleBox.scrollTop = 0;
   }
@@ -679,17 +695,22 @@ function openForm(existing, prefill) {
   const form = taskForm({
     task, choices: sheet.choices, sheets: picker, analyze: (text) => interpret(text, { choices: sheet.choices }),
     editing: Boolean(existing), onClose: closeDialog, onMembers: () => openMembers(form, sheet),
+    // Un message rendu : refusé, le formulaire reste ouvert.
     onSubmit: (values, initial) => {
-      closeDialog();
       if (existing) {
         const typed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== initial[k]));
-        if (!Object.keys(typed).length) return;
+        if (!Object.keys(typed).length) return closeDialog();
         const next = validate({ ...existing, ...typed }, sheet.me);
+        const toggled = (next['Statut'] === 'Fait') !== (existing['Statut'] === 'Fait');
+        if (toggled && !canToggle(next, sheet.me, sheet.choices[ACCOUNTS])) return t('Seule la personne assignée peut cocher cette tâche.');
+        if (toggled && next['Statut'] === 'Fait' && isFree(next)) next['Assigné à'] = sheet.me; // comme en cochant
+        closeDialog();
         const changes = Object.fromEntries(COLUMNS.filter((c) => next[c] !== existing[c]).map((c) => [c, next[c]]));
         let follow;
         apply(existing, changes, (created) => { follow = created; })
           .then(() => toast(follow ? t('Enregistré. Prochaine : {date}', { date: when(follow['Échéance']) }) : t('Enregistré')));
       } else {
+        closeDialog();
         const target = sheet;
         const draft = validate({ ...task, ...values, 'Créé par': target.me }, target.me);
         store.set(lastKey(), Object.fromEntries(REMEMBERED.map((k) => [k, draft[k]])));
@@ -741,7 +762,8 @@ function section(key, label, list, { late = false, empty = '', guide = null } = 
     h('h2', {}, icon(SECTION_ICONS[key]), label, h('small', {}, String(list.length)), guide && visible().some((s) => !s.readOnly) && helpDot(guide)),
     items.map((task) => {
       const sheet = sheetOf(task);
-      return card(task, { me: sheet.me, late, readOnly: sheet.readOnly, sheet: badge(sheet), onAction: act, onDetail: openDetail });
+      const canCheck = canToggle(task, sheet.me, sheet.choices[ACCOUNTS]);
+      return card(task, { me: sheet.me, late, readOnly: sheet.readOnly, canCheck, sheet: badge(sheet), onAction: act, onDetail: openDetail });
     }),
     !list.length && emptyState(SECTION_ICONS[key], empty),
     pages > 1 && h('nav', { className: 'pager' },
@@ -1365,8 +1387,9 @@ async function revalidate() {
   const names = data.choices['Assigné à'].filter((n) => n !== UNASSIGNED);
   if (names.length && !names.includes(focused.me)) { // nom retiré de la liste ailleurs : on redemande
     store.set(userKey(`me.${focused.id}`), null);
-    await openBoard(focused.id, { keep: true });
+    return openBoard(focused.id, { keep: true });
   }
+  for (const sheet of all()) if (sheet.fresh) await noteAccount(sheet);
 }
 
 // Rend vrai si le tableau vient d'être ajouté à la liste.
@@ -1400,6 +1423,7 @@ async function openBoard(id, { ask = false, joining = null, keep = false } = {})
 
   await candidate.remember(info);
   await showBoard(Object.assign(makeSheet(id, candidate, name, info, data), { fresh: true }), { keep });
+  await noteAccount(sheets.get(id));
   if (!demo) await fetchMissing(); // après une déconnexion, les autres tableaux de la liste ne sont plus sur l'appareil
   await catchUp();
   mirror();
